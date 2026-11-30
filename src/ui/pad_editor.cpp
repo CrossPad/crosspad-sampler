@@ -990,7 +990,8 @@ void fx_moved(Pad* p)
      * step goes in now and the settle path is left to do the bookkeeping. */
     {
         auto& cbs = sampler_get_platform_callbacks();
-        if (cbs.player.setPadPitch) cbs.player.setPadPitch((uint8_t)s_pad, p->pitch);
+        KitInfo* k = kit();   // the kit's TR rides on every pad's own pitch
+        if (cbs.player.setPadPitch) cbs.player.setPadPitch((uint8_t)s_pad, p->pitch + (k ? k->pitch : 0));
     }
     auto* st = tools();
     if (st && s_looping) st->previewAs(s_file, s_start, s_end, true, pad_sound());

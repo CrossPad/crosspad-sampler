@@ -21,6 +21,7 @@
 #include "crosspad-gui/components/segment_meter.h"
 #include "crosspad-gui/CrosspadGuiVersion.hpp"
 #include "crosspad-gui/components/ui_modal.h"
+#include "crosspad-gui/widgets/gui_helpers.h"
 
 // crosspad-core
 #include <crosspad/pad/PadManager.hpp>
@@ -44,6 +45,7 @@
 #include <string>
 #include <cstdio>
 #include <cstring>
+#include <algorithm>
 #include <cmath>
 #include <atomic>
 #include <vector>
@@ -75,6 +77,7 @@ static lv_subject_t s_pWaveform; // subject for the waveform display pointer
 
 static lv_obj_t * buttonFrame = NULL; // frame for the sampler buttons
 static lv_obj_t * pickKitBtn = NULL; // pick kit button
+static lv_obj_t * kitPitchBtn = NULL; // TR: the whole kit's transpose, turned
 static lv_obj_t * previewBtn = NULL;   // plays the kit's preview.mid, looping
 static lv_obj_t * previewLabel = NULL;
 static lv_timer_t * previewTimer = NULL;
@@ -122,6 +125,58 @@ static lv_obj_t * make_button(lv_obj_t * parent, int32_t w, const char * text, l
     lv_label_set_text(l, text);
     lv_obj_center(l);
     return b;
+}
+
+/* ── TR: the whole kit up or down in semitones ─────────────────────────
+ * KitInfo::pitch, the field a Slice kit's PITCH already is: every pad plays
+ * its own pitch plus the kit's, a take builds it in (buildTakeSpec), and a
+ * turn sets all sixteen in the engine at once -- one number a pad, the next
+ * note picks it up, nothing is read or rendered. Kept with the kit in
+ * memory, written to kit.json only when the kit is saved. A Pitch kit is
+ * played by the pitched engine and transposes in Pitch Play, so TR hides. */
+constexpr int kKitPitchMax = 12;
+
+static crosspad::KitInfo * current_kit()
+{
+    return crosspad::getKitManager() ? crosspad::getKitManager()->getCurrentKit() : nullptr;
+}
+
+static void kit_pitch_show()
+{
+    if (!kitPitchBtn) return;
+    crosspad::KitInfo * kit = current_kit();
+    if (!kit || !kit->playsOnSampler()) { lv_obj_add_flag(kitPitchBtn, LV_OBJ_FLAG_HIDDEN); return; }
+    lv_obj_remove_flag(kitPitchBtn, LV_OBJ_FLAG_HIDDEN);
+    char buf[12];
+    std::snprintf(buf, sizeof(buf), "TR %+d", (int)kit->pitch);
+    lv_label_set_text(lv_obj_get_child(kitPitchBtn, 0), buf);
+}
+
+/// A click starts or ends turning; a detent while turning is a semitone.
+static void kit_pitch_cb(lv_event_t * e)
+{
+    lv_obj_t * b = static_cast<lv_obj_t *>(lv_event_get_current_target(e));
+    lv_group_t * g = lv_obj_get_group(b);
+    if (lv_event_get_code(e) == LV_EVENT_CLICKED) {
+        if (g) {
+            const bool editing = lv_group_get_editing(g) && lv_group_get_focused(g) == b;
+            lv_group_focus_obj(b);
+            lv_group_set_editing(g, !editing);
+        }
+        return;
+    }
+    const uint32_t key = lv_event_get_key(e);
+    const int d = key == LV_KEY_RIGHT || key == LV_KEY_UP ? 1 : key == LV_KEY_LEFT || key == LV_KEY_DOWN ? -1 : 0;
+    crosspad::KitInfo * kit = current_kit();
+    if (!d || !kit || !kit->playsOnSampler()) return;
+    const int next = std::max(-kKitPitchMax, std::min(kKitPitchMax, kit->pitch + d));
+    if (next == kit->pitch) return;
+    kit->pitch = (int8_t)next;
+    auto & cbs = sampler_get_platform_callbacks();
+    if (cbs.player.setPadPitch) {
+        for (uint8_t n = 0; n < KIT_PADS; ++n) cbs.player.setPadPitch(n, kit->pads[n].pitch + kit->pitch);
+    }
+    kit_pitch_show();
 }
 
 static lv_obj_t * make_row(lv_obj_t * parent, int32_t h)
@@ -723,6 +778,7 @@ static void check_pad_timer_cb(lv_timer_t * timer) {
         LV_LOG_INFO("Kit changed: %s (previous: %s)", kit->name.c_str(),
                     lastKit ? lastKit->name.c_str() : "NULL");
         lv_subject_copy_string(&s_kit_name, kit->name.c_str());
+        kit_pitch_show();
 
         for (uint8_t n = 0; n < KIT_PADS; n++)
         {
@@ -1097,6 +1153,18 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
     lv_obj_set_flex_grow(pickKitBtn, 1);
     lv_obj_set_style_text_color(pickKitBtn, kAccent, 0);
     lv_label_bind_text(lv_obj_get_child(pickKitBtn, 0), &s_kit_name, LV_SYMBOL_DIRECTORY "  %s");
+    kitPitchBtn = lv_CreateEditableButton(top);
+    style_button(kitPitchBtn, 48, 22);
+    lv_obj_set_style_bg_color(kitPitchBtn, kAccent, LV_STATE_EDITED);   // lit while it turns
+    lv_obj_set_style_text_color(kitPitchBtn, kInk, LV_STATE_EDITED);
+    lv_obj_add_event_cb(kitPitchBtn, kit_pitch_cb, LV_EVENT_KEY, nullptr);
+    lv_obj_add_event_cb(kitPitchBtn, kit_pitch_cb, LV_EVENT_CLICKED, nullptr);
+    {
+        lv_obj_t * l = lv_label_create(kitPitchBtn);
+        lv_obj_set_style_text_font(l, &lv_font_montserrat_10, 0);
+        lv_label_set_text(l, "");
+        lv_obj_center(l);
+    }
 
     // -- the pads, and the sound of the last one --
     lv_obj_t * mid = make_row(body, 138);
@@ -1295,6 +1363,7 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
 
     /* The encoder: the kit, the switches, the editor -- in reading order. */
     lv_group_add_obj(g_sampler, pickKitBtn);
+    lv_group_add_obj(g_sampler, kitPitchBtn);
     lv_group_add_obj(g_sampler, fullLevelBtn);
     lv_group_add_obj(g_sampler, levelsBtn);
     lv_group_add_obj(g_sampler, editBtn);
@@ -1329,6 +1398,7 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
     } else {
         lv_subject_copy_string(&s_kit_name, "No Kit");
     }
+    kit_pitch_show();
 
     return cont;
 }
@@ -1385,6 +1455,7 @@ void sampler_panel_destroy(lv_obj_t * panel)
     // Other globals into UI objects, to survive the async deletion.
     buttonFrame = nullptr;
     pickKitBtn = nullptr;
+    kitPitchBtn = nullptr;
     fullLevelBtn = levelsBtn = levelsLabel = padChip = nullptr;
     s_selectedPad = -1;
     waveformCanvas = nullptr;
