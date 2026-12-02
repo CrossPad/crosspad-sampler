@@ -1,7 +1,7 @@
 {
   "name": "Sampler",
   "id": "sampler",
-  "version": "0.26.0",
+  "version": "0.26.1",
   "description": "Sample player with 16 pads, waveform editing, kit management",
   "category": "music",
   "icon": "audio.png",
@@ -9,9 +9,10 @@
   "platforms": ["esp-idf", "arduino"],
   "requires": {
     "crosspad-core": ">=2.42.0,<3.0.0",
-    "crosspad-gui": ">=2.15.0,<3.0.0"
+    "crosspad-gui": ">=2.16.0,<3.0.0"
   },
   "changelog": [
+    "0.26.1: the pad editor's START and END keep their own steps (FINE, and FAST held) when the encoder speed-up of crosspad-gui 2.16 multiplies a fast turn elsewhere; the editor's other values are sped up like any other. Requires crosspad-gui 2.16.",
     "0.26.0: the pad editor's sample browser (crosspad-gui's file explorer, now every app's) opens in the folder the Sampler left it in, not on the kits every time; it lists by name, 40 rows a page. TR beside the kit name transposes the whole kit, every pad at once, -12..+12 semitones, heard on the next hit (the kit's own pitch, saved with the kit; hidden for a Pitch kit); a pad's PITCH in the pad editor now keeps the kit's TR. Requires crosspad-gui 2.15.",
     "0.25.0: the pad editor: while START or END is turned, the row of settings above the waveform is one FAST button; held, every detent moves the marker ten times as far (coarse and fine alike) and covers both rows; a finger dragged across a zoomed waveform scrolls the view, not the marker; a touch on the marker steps START, S <>, S fine like the encoder. Requires crosspad-gui 2.13.0 (kDragsHorizontal).",
     "0.24.3: the kit browser's encoder: a long press on the list goes to the lists on the left, on the one shown (not to LOAD); turning there shows each on the right at once, and a click goes back to turning the list, which keeps its place. The walk is list, lists, LOAD, EDIT.",
