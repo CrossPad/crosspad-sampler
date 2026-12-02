@@ -990,7 +990,8 @@ void fx_moved(Pad* p)
      * step goes in now and the settle path is left to do the bookkeeping. */
     {
         auto& cbs = sampler_get_platform_callbacks();
-        if (cbs.player.setPadPitch) cbs.player.setPadPitch((uint8_t)s_pad, p->pitch);
+        KitInfo* k = kit();   // the kit's TR rides on every pad's own pitch
+        if (cbs.player.setPadPitch) cbs.player.setPadPitch((uint8_t)s_pad, p->pitch + (k ? k->pitch : 0));
     }
     auto* st = tools();
     if (st && s_looping) st->previewAs(s_file, s_start, s_end, true, pad_sound());
@@ -1371,7 +1372,8 @@ void file_cb(lv_event_t*)
     if (!pad() || s_overlay) return;
     stop_loop();
     lv_obj_t* parent = s_app ? s_app->getAppContainer() : s_cont;
-    lv_obj_t* explorer = lv_CreateFileExplorer(parent, FILTER_AUDIO, DEFAULT_KIT_PATH, load_cb, nullptr);
+    /* On the kits, then in the folder the Sampler left it in. */
+    lv_obj_t* explorer = lv_CreateFileExplorer(parent, FILTER_AUDIO, DEFAULT_KIT_PATH, load_cb, nullptr, "sampler");
     if (!explorer) return;
     lv_timer_pause(s_timer);
     lv_obj_t* panel = lv_obj_get_parent(s_cont);
