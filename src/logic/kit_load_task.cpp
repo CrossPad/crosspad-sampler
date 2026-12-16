@@ -169,7 +169,8 @@ static bool pad_sounding(uint8_t pad) {
 /// What the engine holds for a pad just reloaded. A pitched kit's pads all
 /// play its one instrument, whatever their sample lists say.
 static PadLoad pad_load(const crosspad::KitInfo& kit, uint8_t pad) {
-    const bool named = kit.engine == crosspad::KitEngine::Pitched || kit.pads[pad].sampleCount > 0;
+    const bool named = kit.engine == crosspad::KitEngine::Pitched || kit.pads[pad].sampleCount > 0 ||
+                       kit.pads[pad].synth;
     if (!named) return PadLoad::Empty;
     auto& cb = sampler_get_platform_callbacks();
     if (cb.audio.padPlayable && !cb.audio.padPlayable(pad)) return PadLoad::Failed;
@@ -204,7 +205,7 @@ static bool reload_pad(const crosspad::KitInfo& kit, uint8_t pad, KitSwapRecord&
 static void render_fx(const crosspad::KitInfo& kit, const crosspad::Pad& pad) {
     auto* st = crosspad::getPlatformServices().sampleTools;
     const crosspad::SampleFx fx{pad.pitch, pad.hp, pad.lp, pad.reverse};
-    if (!st || !fx.any()) return;
+    if (!st || !fx.any() || pad.synth) return;   // a synth pad plays none of its samples
     for (uint8_t i = 0; i < pad.sampleCount; ++i) {
         const std::string src = crosspad::resolveKitSamplePath(kit.path, pad.samples[i].sample);
         const std::string out = crosspad::kitFsPath(crosspad::renderedSamplePath(src, fx));

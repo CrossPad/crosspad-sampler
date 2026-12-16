@@ -423,9 +423,10 @@ const crosspad::KitInfo* kit_of(const Item* it) {
     return s_peekKit && s_peekPath == it->path ? s_peekKit.get() : nullptr;
 }
 
+/// Pads that make a sound: a sample, or the drum synth.
 int pads_with_samples(const crosspad::KitInfo& k) {
     int n = 0;
-    for (const auto& p : k.pads) n += p.sampleCount > 0 && !p.samples.empty() ? 1 : 0;
+    for (const auto& p : k.pads) n += p.synth || (p.sampleCount > 0 && !p.samples.empty()) ? 1 : 0;
     return n;
 }
 
@@ -473,7 +474,7 @@ uint32_t pad_rgb(const Item* it, int pad) {
             const crosspad::KitInfo* k = kit_of(it);
             if (!k) return 0x101214;
             const crosspad::Pad& p = k->pads[pad];
-            return p.sampleCount > 0 ? p.color : 0;
+            return p.sampleCount > 0 || p.synth ? p.color : 0;
         }
         case Kind::Inst: return pad % 12 == 0 ? 0xA77BF0 : 0x5B4A7E;
         case Kind::Wav:  return 0x4FE0B0;
@@ -1347,7 +1348,7 @@ void open_card() {
                                         (void*)(intptr_t)i, &s_cardVal[i]);
             }
             const crosspad::KitInfo* k = kit_of(it);
-            if (k) std::snprintf(b, sizeof b, "%d of 16 with a sample", pads_with_samples(*k));
+            if (k) std::snprintf(b, sizeof b, "%d of 16 with a sound", pads_with_samples(*k));
             else   std::snprintf(b, sizeof b, "--");
             card_row("PADS", b, nullptr, nullptr, nullptr);
             std::snprintf(b, sizeof b, "%s%s%s", meta->version.c_str(),

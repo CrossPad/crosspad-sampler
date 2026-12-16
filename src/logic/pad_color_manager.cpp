@@ -61,7 +61,7 @@ uint32_t PadColorManager::shownColor(uint8_t padIdx, uint32_t kitColor) const {
     crosspad::IKitManager* km = crosspad::getKitManager();
     const crosspad::KitInfo* kit = km ? km->getCurrentKit() : nullptr;
     if (kit && kit->parsed && kit->engine != crosspad::KitEngine::Pitched &&
-        kit->pads[padIdx].sampleCount == 0) {
+        kit->pads[padIdx].sampleCount == 0 && !kit->pads[padIdx].synth) {
         return kEmptyColor;
     }
     // Failed only while the engine still cannot play it: a pad the editor has
