@@ -512,10 +512,12 @@ void show_info()
     } else if (s_delArmed) {
         std::snprintf(buf, sizeof(buf), "DEL again takes %s off PAD %d.", base_of(s_file).c_str(), s_pad + 1);
     } else if (p->synth) {
-        std::snprintf(buf, sizeof(buf), "PAD %d plays the drum synth (%s) -- SYNTH edits it, held: sample or synth.",
+        /* One 310 px line (s_info) that ends in dots when longer: this one
+         * and the next are 300 and 290 px at their widest (PAD 14, CUSTOM). */
+        std::snprintf(buf, sizeof(buf), "PAD %d: synth %s -- SYNTH edits it, hold for a sample.",
                       s_pad + 1, crosspad::drumPresetLabel(p->drum.preset));
     } else if (s_file.empty()) {
-        std::snprintf(buf, sizeof(buf), "PAD %d has no sample -- the file button picks one, or the drum synth.", s_pad + 1);
+        std::snprintf(buf, sizeof(buf), "PAD %d is empty -- the file button: a sample or the synth.", s_pad + 1);
     } else if (!s_frames) {
         std::snprintf(buf, sizeof(buf), "%s  reading ...", base_of(s_file).c_str());
     } else {
@@ -629,8 +631,9 @@ void show_pad()
         set_ink(lv_obj_get_child(s_padBtn, 0), ink);
     }
     if (s_fileBtn && p && p->synth) {
-        std::snprintf(buf, sizeof(buf), LV_SYMBOL_AUDIO " SYNTH %s", crosspad::drumPresetLabel(p->drum.preset));
-        set_text(lv_obj_get_child(s_fileBtn, 0), buf);
+        /* The button is 44 px: the word the info line calls it by fits, the
+         * preset beside it would not -- that is on the info line. */
+        set_text(lv_obj_get_child(s_fileBtn, 0), "SYNTH");
     } else if (s_fileBtn) {
         const std::string name = s_file.empty() ? std::string(LV_SYMBOL_DIRECTORY " pick a sample")
                                                 : std::string(LV_SYMBOL_AUDIO " ") + base_of(s_file);
@@ -1325,10 +1328,13 @@ void set_source(int idx, bool synth)
     open_pad(idx);
 }
 
-lv_obj_t* synth_number(lv_obj_t* row, int32_t w, SynthField f)
+/// One of the four cells of a row of values: the row's width in equal parts,
+/// whatever the window's is.
+lv_obj_t* synth_number(lv_obj_t* row, SynthField f)
 {
     lv_obj_t* b = lv_CreateEditableButton(row);
-    style_button(b, w, 22);
+    style_button(b, 0, 22);
+    lv_obj_set_flex_grow(b, 1);
     void* ud = reinterpret_cast<void*>(static_cast<uintptr_t>(f));
     lv_obj_add_event_cb(b, synth_value_cb, LV_EVENT_KEY, ud);
     lv_obj_add_event_cb(b, synth_value_cb, LV_EVENT_CLICKED, ud);
@@ -1375,7 +1381,11 @@ void open_synth()
     for (const auto& r : kRows) {
         lv_obj_t* row = make_row(s_overlay, 22);
         for (SynthField f : r) {
-            if (f != SfCount) synth_number(row, 74, f);
+            if (f != SfCount) { synth_number(row, f); continue; }
+            lv_obj_t* gap = lv_obj_create(row);       // an empty cell keeps the columns
+            lv_obj_remove_style_all(gap);
+            lv_obj_set_height(gap, 22);
+            lv_obj_set_flex_grow(gap, 1);
         }
     }
     lv_obj_t* row = make_row(s_overlay, 22);
