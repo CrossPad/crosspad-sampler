@@ -304,7 +304,7 @@ public:
         if (g_padEditorRecArm.load(std::memory_order_relaxed)) return;
 
         crosspad::Pad * pad = &kit->pads[padIdx];
-        if (pad->sampleCount == 0) return;
+        if (pad->sampleCount == 0 && !pad->synth) return;
 
         // The same path SamplerPadLogic::onPadPress takes; the engine's own
         // per-pad loop config decides one-shot vs loop, not the caller.

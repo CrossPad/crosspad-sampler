@@ -60,6 +60,8 @@
 #include <crosspad/sampletools/ISampleTools.hpp>
 #include <crosspad/sampletools/SliceMath.hpp>
 #include <crosspad/status/CrosspadStatus.hpp>
+#include <crosspad/event/IEventBus.hpp>
+#include <crosspad/synth/DrumSynth.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -205,6 +207,9 @@ int32_t  s_headX = -1;                    // playhead column as drawn, -1 = none
 bool     s_copying = false;               // COPY: the next pad hit is the target
 int      s_copyFrom = -1, s_copyTo = -1;
 bool     s_delArmed = false;              // DEL clicked once
+bool     s_synthMoved = false;            // a synth setting turned; the pad is reloaded once it settles
+uint32_t s_synthAt = 0;
+lv_obj_t* s_synthBtns[16] = {};           // the synth window's values, by SynthField
 int      s_color = 0;                     // index into ColorList, the COLOR button's
 
 inline lv_indev_t* encoder() { return crosspad_gui::getGuiPlatform().getNavigationEncoder(); }
@@ -506,8 +511,11 @@ void show_info()
         std::snprintf(buf, sizeof(buf), "COPY: hit the pad to copy PAD %d onto -- COPY again to stop.", s_copyFrom + 1);
     } else if (s_delArmed) {
         std::snprintf(buf, sizeof(buf), "DEL again takes %s off PAD %d.", base_of(s_file).c_str(), s_pad + 1);
+    } else if (p->synth) {
+        std::snprintf(buf, sizeof(buf), "PAD %d plays the drum synth (%s) -- SYNTH edits it, held: sample or synth.",
+                      s_pad + 1, crosspad::drumPresetLabel(p->drum.preset));
     } else if (s_file.empty()) {
-        std::snprintf(buf, sizeof(buf), "PAD %d has no sample -- the file button picks one.", s_pad + 1);
+        std::snprintf(buf, sizeof(buf), "PAD %d has no sample -- the file button picks one, or the drum synth.", s_pad + 1);
     } else if (!s_frames) {
         std::snprintf(buf, sizeof(buf), "%s  reading ...", base_of(s_file).c_str());
     } else {
@@ -620,7 +628,10 @@ void show_pad()
         /* On the label: the pad's colour is the background in both states. */
         set_ink(lv_obj_get_child(s_padBtn, 0), ink);
     }
-    if (s_fileBtn) {
+    if (s_fileBtn && p && p->synth) {
+        std::snprintf(buf, sizeof(buf), LV_SYMBOL_AUDIO " SYNTH %s", crosspad::drumPresetLabel(p->drum.preset));
+        set_text(lv_obj_get_child(s_fileBtn, 0), buf);
+    } else if (s_fileBtn) {
         const std::string name = s_file.empty() ? std::string(LV_SYMBOL_DIRECTORY " pick a sample")
                                                 : std::string(LV_SYMBOL_AUDIO " ") + base_of(s_file);
         set_text(lv_obj_get_child(s_fileBtn, 0), name.c_str());
@@ -741,7 +752,7 @@ void open_pad(int idx)
     s_normMsg.clear();
     Pad* p = pad();
     KitInfo* k = kit();
-    if (p && k && p->GetSampleCount()) {
+    if (p && k && !p->synth && p->GetSampleCount()) {
         s_sample = crosspad::resolveKitSamplePath(k->path, p->samples[0].sample);
         s_file = crosspad::kitFsPath(s_sample);
         s_start = p->samples[0].start;
@@ -960,6 +971,13 @@ void close_cb(lv_event_t*)
 /// pad's own copy is rendered.
 void play_cb(lv_event_t*)
 {
+    Pad* p = pad();
+    if (p && p->synth) {
+        /* Nothing to preview: the engine makes the sound, so the pad is hit. */
+        crosspad::getEventBus().postSamplePlayback((uint8_t)s_pad, /*wavIdx=*/0, /*isOn=*/true,
+                                                  crosspad::EventSource::App, 110);
+        return;
+    }
     auto* st = tools();
     if (!st || !s_frames) return;
     stop_loop();
@@ -1060,7 +1078,7 @@ void full_cb(lv_event_t*)
 void del_cb(lv_event_t*)
 {
     Pad* p = pad();
-    if (!p || !p->GetSampleCount()) return;
+    if (!p || p->synth || !p->GetSampleCount()) return;
     if (!s_delArmed) {
         s_delArmed = true;
         show_pad();
@@ -1081,7 +1099,7 @@ void copy_cb(lv_event_t*)
     Pad* p = pad();
     if (s_copying) {
         s_copying = false;
-    } else if (p && p->GetSampleCount()) {
+    } else if (p && (p->GetSampleCount() || p->synth)) {
         s_copying = true;
         s_copyFrom = s_pad;
     }
@@ -1094,6 +1112,7 @@ void copy_cb(lv_event_t*)
 void close_overlay()
 {
     if (!s_overlay) return;
+    for (auto& b : s_synthBtns) b = nullptr;   // the synth window's, if it was that
     lv_indev_set_group(encoder(), s_group);
     lv_group_delete_deferred(s_overlayGroup);     // the click that closed it is still being read
     s_overlayGroup = nullptr;
@@ -1151,7 +1170,7 @@ void ask_copy(int to)
     lv_obj_set_style_text_color(hint, kDim, 0);
     lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(hint, LV_PCT(100));
-    lv_label_set_text(hint, "Its sample, trim and settings take the place of what is on it now.");
+    lv_label_set_text(hint, "Its sample or synth, trim and settings take the place of what is on it now.");
     overlay_item(LV_SYMBOL_LEFT " Keep it", [](lv_event_t*) {
         close_overlay();
         s_copying = false;
@@ -1169,6 +1188,239 @@ void ask_copy(int to)
         if (cbs.audio.reloadPad) cbs.audio.reloadPad((uint8_t)s_copyTo);
         lv_subject_set_int(&s_pad_sampler, s_copyTo + 1);
         open_pad(s_copyTo);
+    });
+}
+
+// ── the drum synth ─────────────────────────────────────────────────────────
+
+/* A pad that plays the drum synthesizer (Pad::synth) is edited in a window of
+ * its own over the editor: its sound has no picture and no trim, and fifteen
+ * values do not fit the rows a sample's settings use. VOL, PAN, PITCH, CHOKE
+ * and the mode stay where they are and work as for a sample. */
+
+void open_browser();
+void style_button(lv_obj_t* b, int32_t w, int32_t h);
+lv_obj_t* add_label(lv_obj_t* b, const char* text);
+lv_obj_t* make_row(lv_obj_t* parent, int32_t h);
+
+/// The synth window's values, in the order they are laid out.
+enum SynthField : uint8_t {
+    SfPreset = 0, SfWave, SfTone, SfLevel,
+    SfDecay, SfPitch, SfPitchDecay, SfDrive,
+    SfNoise, SfNoiseDecay, SfFilter, SfCutoff,
+    SfReso, SfClaps, SfGap,
+    SfCount
+};
+
+/// A detent on a value that spans decades (Hz, ms): a step in proportion.
+int scaled(int v, int d, int lo, int hi)
+{
+    const int step = std::max(1, v / 16);
+    return std::max(lo, std::min(hi, v + d * step));
+}
+
+std::string synth_label(SynthField f, const crosspad::DrumSynthParams& d)
+{
+    char b[24];
+    switch (f) {
+    case SfPreset:     std::snprintf(b, sizeof(b), "%s", crosspad::drumPresetLabel(d.preset)); break;
+    case SfWave:       std::snprintf(b, sizeof(b), "%s", d.wave == crosspad::DrumWave::Sine ? "SINE"
+                                                         : d.wave == crosspad::DrumWave::Triangle ? "TRI" : "SQR"); break;
+    case SfTone:       std::snprintf(b, sizeof(b), "TONE %s", fmt_hz(d.toneHz).c_str()); break;
+    case SfLevel:      std::snprintf(b, sizeof(b), "LVL %u", (unsigned)d.toneLevel); break;
+    case SfDecay:      std::snprintf(b, sizeof(b), "DEC %u", (unsigned)d.toneDecay); break;
+    case SfPitch:      std::snprintf(b, sizeof(b), "SWP %+d", (int)d.pitchSemis); break;
+    case SfPitchDecay: std::snprintf(b, sizeof(b), "S.DEC %u", (unsigned)d.pitchDecay); break;
+    case SfDrive:      std::snprintf(b, sizeof(b), "DRV %u", (unsigned)d.drive); break;
+    case SfNoise:      std::snprintf(b, sizeof(b), "NOISE %u", (unsigned)d.noiseLevel); break;
+    case SfNoiseDecay: std::snprintf(b, sizeof(b), "N.DEC %u", (unsigned)d.noiseDecay); break;
+    case SfFilter:     std::snprintf(b, sizeof(b), "%s", d.filter == crosspad::DrumFilter::LowPass ? "LP"
+                                                         : d.filter == crosspad::DrumFilter::BandPass ? "BP" : "HP"); break;
+    case SfCutoff:     std::snprintf(b, sizeof(b), "CUT %s", fmt_hz(d.cutoffHz).c_str()); break;
+    case SfReso:       std::snprintf(b, sizeof(b), "RES %u", (unsigned)d.resonance); break;
+    case SfClaps:      std::snprintf(b, sizeof(b), "CLAPS %u", (unsigned)d.claps); break;
+    case SfGap:        std::snprintf(b, sizeof(b), "GAP %u", (unsigned)d.clapGapMs); break;
+    default:           b[0] = '\0'; break;
+    }
+    return b;
+}
+
+void show_synth()
+{
+    Pad* p = pad();
+    if (!p) return;
+    for (uint8_t f = 0; f < SfCount; ++f) {
+        if (s_synthBtns[f]) set_text(lv_obj_get_child(s_synthBtns[f], 0), synth_label((SynthField)f, p->drum).c_str());
+    }
+}
+
+/// One detent of @p f on @p d. Anything but the preset makes it Custom.
+void synth_turn(crosspad::DrumSynthParams& d, SynthField f, int dir)
+{
+    using namespace crosspad;
+    if (f == SfPreset) {
+        const int n = static_cast<int>(DrumPreset::Count);
+        const int at = d.preset == DrumPreset::Custom ? (dir > 0 ? -1 : n) : static_cast<int>(d.preset);
+        const int to = std::max(0, std::min(n - 1, at + dir));
+        d = DrumSynthParams::fromPreset(static_cast<DrumPreset>(to));
+        return;
+    }
+    const auto cyc = [dir](int v, int n) { return (v + dir + n) % n; };
+    switch (f) {
+    case SfWave:   d.wave = static_cast<DrumWave>(cyc((int)d.wave, (int)DrumWave::Count)); break;
+    case SfFilter: d.filter = static_cast<DrumFilter>(cyc((int)d.filter, (int)DrumFilter::Count)); break;
+    case SfTone:       d.toneHz = (uint16_t)scaled(d.toneHz, dir, 20, 2000); break;
+    case SfLevel:      d.toneLevel = (uint8_t)std::max(0, std::min(100, d.toneLevel + dir * 5)); break;
+    case SfDecay:      d.toneDecay = (uint16_t)scaled(d.toneDecay, dir, 5, 4000); break;
+    case SfPitch:      d.pitchSemis = (int8_t)std::max(-48, std::min(48, d.pitchSemis + dir)); break;
+    case SfPitchDecay: d.pitchDecay = (uint16_t)scaled(d.pitchDecay, dir, 1, 2000); break;
+    case SfDrive:      d.drive = (uint8_t)std::max(0, std::min(100, d.drive + dir * 5)); break;
+    case SfNoise:      d.noiseLevel = (uint8_t)std::max(0, std::min(100, d.noiseLevel + dir * 5)); break;
+    case SfNoiseDecay: d.noiseDecay = (uint16_t)scaled(d.noiseDecay, dir, 1, 4000); break;
+    case SfCutoff:     d.cutoffHz = (uint16_t)scaled(d.cutoffHz, dir, 20, 20000); break;
+    case SfReso:       d.resonance = (uint8_t)std::max(0, std::min(100, d.resonance + dir * 5)); break;
+    case SfClaps:      d.claps = (uint8_t)std::max(1, std::min(8, d.claps + dir)); break;
+    case SfGap:        d.clapGapMs = (uint8_t)std::max(2, std::min(50, d.clapGapMs + dir)); break;
+    default: return;
+    }
+    d.preset = DrumPreset::Custom;
+}
+
+/// The pad's sound changed: kept in the kit, heard once the turning stops
+/// (the tick reloads the pad -- no file is read for a synth pad).
+void synth_moved(Pad* p)
+{
+    p->dirty = true;
+    p->dirtyModified = true;
+    s_synthMoved = true;
+    s_synthAt = lv_tick_get();
+    show_synth();
+    show_pad();
+}
+
+void synth_value_cb(lv_event_t* e)
+{
+    const int d = number_step(e);
+    Pad* p = pad();
+    if (!d || !p) return;
+    const auto f = static_cast<SynthField>(reinterpret_cast<uintptr_t>(lv_event_get_user_data(e)));
+    synth_turn(p->drum, f, d);
+    synth_moved(p);
+}
+
+/// Switch pad @p idx between its samples and the synth, and reload it now.
+void set_source(int idx, bool synth)
+{
+    KitInfo* k = kit();
+    if (!k || idx < 0 || idx >= KIT_PADS) return;
+    Pad& p = k->pads[idx];
+    if (p.synth == synth) return;
+    stop_loop();
+    p.synth = synth;
+    p.dirty = true;
+    p.dirtyModified = true;
+    auto& cbs = sampler_get_platform_callbacks();
+    if (cbs.audio.reloadPad) cbs.audio.reloadPad((uint8_t)idx);
+    s_synthMoved = false;
+    open_pad(idx);
+}
+
+lv_obj_t* synth_number(lv_obj_t* row, int32_t w, SynthField f)
+{
+    lv_obj_t* b = lv_CreateEditableButton(row);
+    style_button(b, w, 22);
+    void* ud = reinterpret_cast<void*>(static_cast<uintptr_t>(f));
+    lv_obj_add_event_cb(b, synth_value_cb, LV_EVENT_KEY, ud);
+    lv_obj_add_event_cb(b, synth_value_cb, LV_EVENT_CLICKED, ud);
+    lv_obj_t* l = add_label(b, "");
+    lv_obj_add_flag(l, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_group_add_obj(s_overlayGroup, b);
+    s_synthBtns[f] = b;
+    return b;
+}
+
+lv_obj_t* synth_button(lv_obj_t* row, int32_t w, const char* text, lv_event_cb_t cb)
+{
+    lv_obj_t* b = lv_button_create(row);
+    style_button(b, w, 22);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, nullptr);
+    add_label(b, text);
+    lv_group_add_obj(s_overlayGroup, b);
+    return b;
+}
+
+void close_synth()
+{
+    close_overlay();
+    show_pad();
+    show_info();
+}
+
+/// The synth window for the pad on screen: four values a row, the preset
+/// first, PLAY / SAMPLE / DONE under them.
+void open_synth()
+{
+    Pad* p = pad();
+    if (!p || s_overlay) return;
+    stop_loop();
+    char title[40];
+    std::snprintf(title, sizeof(title), "DRUM SYNTH  PAD %d", s_pad + 1);
+    open_overlay(title);
+    static const SynthField kRows[4][4] = {
+        {SfPreset, SfWave, SfTone, SfLevel},
+        {SfDecay, SfPitch, SfPitchDecay, SfDrive},
+        {SfNoise, SfNoiseDecay, SfFilter, SfCutoff},
+        {SfReso, SfClaps, SfGap, SfCount},
+    };
+    for (const auto& r : kRows) {
+        lv_obj_t* row = make_row(s_overlay, 22);
+        for (SynthField f : r) {
+            if (f != SfCount) synth_number(row, 74, f);
+        }
+    }
+    lv_obj_t* row = make_row(s_overlay, 22);
+    synth_button(row, 74, LV_SYMBOL_PLAY " PLAY", play_cb);
+    synth_button(row, 112, LV_SYMBOL_DIRECTORY " USE SAMPLE", [](lv_event_t*) {
+        const int idx = s_pad;
+        close_synth();
+        set_source(idx, false);
+    });
+    synth_button(row, 74, LV_SYMBOL_OK " DONE", [](lv_event_t*) { close_synth(); });
+    lv_obj_t* hint = lv_label_create(s_overlay);
+    lv_obj_set_style_text_font(hint, &lv_font_montserrat_10, 0);
+    lv_obj_set_style_text_color(hint, kDim, 0);
+    lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(hint, LV_PCT(100));
+    lv_label_set_text(hint, "Tone: oscillator, SWP its pitch drop. Noise through the filter. "
+                            "CLAPS strikes the noise again, GAP ms apart. Hit the pad to hear it.");
+    show_synth();
+}
+
+/// What the pad plays: its samples or the drum synth. The file button held,
+/// or a click on a pad with neither.
+void open_source_menu()
+{
+    Pad* p = pad();
+    if (!p || s_overlay) return;
+    char title[40];
+    std::snprintf(title, sizeof(title), "PAD %d plays ...", s_pad + 1);
+    open_overlay(title);
+    overlay_item(LV_SYMBOL_DIRECTORY " A sample", [](lv_event_t*) {
+        const int idx = s_pad;
+        close_overlay();
+        set_source(idx, false);
+        open_browser();
+    }, !p->synth);
+    overlay_item(LV_SYMBOL_AUDIO " The drum synth", [](lv_event_t*) {
+        const int idx = s_pad;
+        close_overlay();
+        set_source(idx, true);
+        open_synth();
+    }, p->synth);
+    overlay_item(LV_SYMBOL_LEFT " Back", [](lv_event_t*) {
+        close_overlay();
+        show_pad();
+        show_info();
     });
 }
 
@@ -1368,7 +1620,19 @@ void rec_start(int idx)
 
 /// The file button: the card's browser. Nothing under it needs drawing, so
 /// the sampler panel behind the editor is hidden while it is up.
-void file_cb(lv_event_t*)
+/// The file button: a synth pad's window, the browser for a pad with a
+/// sample, the choice for one with neither. Held: the choice, always.
+void file_cb(lv_event_t* e)
+{
+    Pad* p = pad();
+    if (!p || s_overlay) return;
+    if (lv_event_get_code(e) == LV_EVENT_LONG_PRESSED) { open_source_menu(); return; }
+    if (p->synth) { open_synth(); return; }
+    if (!p->GetSampleCount()) { open_source_menu(); return; }
+    open_browser();
+}
+
+void open_browser()
 {
     if (!pad() || s_overlay) return;
     stop_loop();
@@ -1568,6 +1832,13 @@ void tick_cb(lv_timer_t*)
         show_info();
     }
 
+    /* A synth value that has stopped: the pad takes its new sound. */
+    if (s_synthMoved && lv_tick_elaps(s_synthAt) >= kSettleMs) {
+        s_synthMoved = false;
+        auto& cbs = sampler_get_platform_callbacks();
+        if (cbs.audio.reloadPad && s_pad >= 0) cbs.audio.reloadPad((uint8_t)s_pad);
+    }
+
     /* A marker that has stopped: the pad takes the trim, a loop restarts. */
     if (s_moved && lv_tick_elaps(s_movedAt) >= kSettleMs) {
         s_moved = false;
@@ -1663,6 +1934,10 @@ lv_obj_t* make_row(lv_obj_t* parent, int32_t h)
 bool back_cb(void*)
 {
     if (!s_cont) return false;
+    if (s_overlay && s_overlayGroup && lv_group_get_editing(s_overlayGroup)) {
+        lv_group_set_editing(s_overlayGroup, false);
+        return true;
+    }
     if (s_overlay) {
         close_overlay();
         s_copying = false;
@@ -1721,6 +1996,13 @@ void destroy_cb(lv_event_t*)
     s_meter = s_meterText = s_meterBar[0] = s_meterBar[1] = nullptr;
     s_volBtn = s_panBtn = s_pitchBtn = s_hpBtn = s_lpBtn = s_chokeBtn = s_modeBtn = nullptr;
     s_startBtn = s_endBtn = s_loopBtn = s_delBtn = s_overlay = nullptr;
+    for (auto& b : s_synthBtns) b = nullptr;
+    /* A synth value turned just before leaving: heard, not dropped. */
+    if (s_synthMoved && s_pad >= 0) {
+        auto& cbs = sampler_get_platform_callbacks();
+        if (cbs.audio.reloadPad) cbs.audio.reloadPad((uint8_t)s_pad);
+    }
+    s_synthMoved = false;
     s_top = s_params = s_fastBtn = nullptr;
     s_dragging = false;
     s_recBtn = nullptr;
@@ -1796,6 +2078,7 @@ lv_obj_t* pad_editor_create(lv_obj_t* parent, crosspad_gui::ILvglApp* app)
     make_button(top, 30, LV_SYMBOL_LEFT, close_cb);
     s_padBtn = make_number(top, 50, color_cb);
     s_fileBtn = make_button(top, 100, "", file_cb);
+    lv_obj_add_event_cb(s_fileBtn, file_cb, LV_EVENT_LONG_PRESSED, nullptr);
     lv_obj_set_flex_grow(s_fileBtn, 1);
     /* Wide enough to say its own name, and to say which pad a take is filling.
      * A mode earns that: the ten pixels come off PAD and the playback mode,

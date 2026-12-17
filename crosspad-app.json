@@ -1,17 +1,18 @@
 {
   "name": "Sampler",
   "id": "sampler",
-  "version": "0.26.1",
+  "version": "0.27.0",
   "description": "Sample player with 16 pads, waveform editing, kit management",
   "category": "music",
   "icon": "audio.png",
   "component_path": "components/crosspad-sampler",
   "platforms": ["esp-idf", "arduino"],
   "requires": {
-    "crosspad-core": ">=2.42.0,<3.0.0",
+    "crosspad-core": ">=2.56.0,<3.0.0",
     "crosspad-gui": ">=2.16.0,<3.0.0"
   },
   "changelog": [
+    "0.27.0: a pad can play the drum synthesizer instead of a sample -- an analog-style voice (oscillator with a pitch drop, noise through a filter, a decay on each) with KICK, SNARE, CH, OH, TOM and CLAP to start from. The file button on a pad with no sample, or held on any pad, asks: a sample or the drum synth. On a synth pad it opens the synth's window: the preset, WAVE, TONE, LVL, DEC, SWP (the pitch drop) and S.DEC, DRV, NOISE, N.DEC, the filter (LP/BP/HP), CUT, RES, CLAPS and GAP, turned with the encoder and heard on the next hit; USE SAMPLE goes back to the pad's samples, which it kept. VOL, PAN, PITCH, CHOKE and the mode work as for a sample, COPY copies a synth pad, PLAY hits it. Saved in kit.json (\"source\": \"synth\" and a \"synth\" block). Requires core 2.56.",
     "0.26.1: the pad editor's START and END keep their own steps (FINE, and FAST held) when the encoder speed-up of crosspad-gui 2.16 multiplies a fast turn elsewhere; the editor's other values are sped up like any other. Requires crosspad-gui 2.16.",
     "0.26.0: the pad editor's sample browser (crosspad-gui's file explorer, now every app's) opens in the folder the Sampler left it in, not on the kits every time; it lists by name, 40 rows a page. TR beside the kit name transposes the whole kit, every pad at once, -12..+12 semitones, heard on the next hit (the kit's own pitch, saved with the kit; hidden for a Pitch kit); a pad's PITCH in the pad editor now keeps the kit's TR. Requires crosspad-gui 2.15.",
     "0.25.0: the pad editor: while START or END is turned, the row of settings above the waveform is one FAST button; held, every detent moves the marker ten times as far (coarse and fine alike) and covers both rows; a finger dragged across a zoomed waveform scrolls the view, not the marker; a touch on the marker steps START, S <>, S fine like the encoder. Requires crosspad-gui 2.13.0 (kDragsHorizontal).",
