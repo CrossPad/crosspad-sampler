@@ -1,7 +1,7 @@
 {
   "name": "Sampler",
   "id": "sampler",
-  "version": "0.30.0",
+  "version": "0.31.0",
   "description": "Sample player with 16 pads, waveform editing, kit management",
   "category": "music",
   "icon": "audio.png",
@@ -12,6 +12,7 @@
     "crosspad-gui": ">=2.26.0,<3.0.0"
   },
   "changelog": [
+    "0.31.0: SAMPLE | SYNTH in the corner of the pad editor's picture switches what a pad plays, the lit word is the one it plays now (the long press on the file button still asks); a pad switched to its samples with none opens the browser. A synth pad's picture names its sound (DRUM SYNTH KICK) where a sample has its waveform. On the pad grid a synth pad carries a ~ in its top right corner, and the name over the waveform says SYNTH KICK instead of the sample the pad keeps.",
     "0.30.0: says where in it the CrossPad is (crosspad-gui twin/place.h), so a computer that follows the CrossPad (CrossPad --follow) and comes late, or missed something, goes to the same page, tool and selection. Nothing changes on the CrossPad; needs crosspad-gui 2.26 and crosspad-core 2.65.",
     "0.29.0: its lengths go through crosspad-gui's UI scale (CP_S / cp_unscale), so the PC simulator draws it at its window's own resolution (--hires); it fills an area larger than 320x200; nothing changes at 320x240. Requires gui 2.25.",
     "0.28.0: opened on a kit track's sound -- Arrange's Kit edit, the seq view's EDIT -- BACK (after the save question, if there is one) goes back to the screen that sent it, not to the kit browser.",

@@ -138,6 +138,8 @@ lv_obj_t* s_busyBar = nullptr;
 lv_obj_t* s_info = nullptr;
 lv_obj_t* s_padBtn = nullptr;            // the pad, in its colour; turned, the colour
 lv_obj_t* s_fileBtn = nullptr;
+lv_obj_t* s_srcBtn  = nullptr;      // SAMPLE | SYNTH, on the picture: what the pad plays
+lv_obj_t* s_srcNote = nullptr;      // in the picture of a synth pad, which has no waveform
 lv_obj_t* s_recBtn  = nullptr;      // REC MODE: hold a pad, it records onto it
 lv_obj_t* s_meter   = nullptr;      // input level while a take runs
 lv_obj_t* s_meterBar[2] = {};
@@ -530,10 +532,10 @@ void show_info()
     } else if (s_delArmed) {
         std::snprintf(buf, sizeof(buf), "DEL again takes %s off PAD %d.", base_of(s_file).c_str(), s_pad + 1);
     } else if (p->synth) {
-        std::snprintf(buf, sizeof(buf), "PAD %d plays the drum synth (%s) -- SYNTH edits it, held: sample or synth.",
+        std::snprintf(buf, sizeof(buf), "PAD %d plays the drum synth (%s) -- the file button edits it.",
                       s_pad + 1, crosspad::drumPresetLabel(p->drum.preset));
     } else if (s_file.empty()) {
-        std::snprintf(buf, sizeof(buf), "PAD %d has no sample -- the file button picks one, or the drum synth.", s_pad + 1);
+        std::snprintf(buf, sizeof(buf), "PAD %d has no sample -- the file button picks one, SYNTH plays the drum synth.", s_pad + 1);
     } else if (!s_frames) {
         std::snprintf(buf, sizeof(buf), "%s  reading ...", base_of(s_file).c_str());
     } else {
@@ -646,8 +648,25 @@ void show_pad()
         /* On the label: the pad's colour is the background in both states. */
         set_ink(lv_obj_get_child(s_padBtn, 0), ink);
     }
+    if (s_srcBtn) {
+        /* Both words, the one the pad plays lit: a switch, not a button that
+         * says what a click would do. */
+        const bool syn = p && p->synth;
+        std::snprintf(buf, sizeof(buf), syn ? "SAMPLE | #C6FF47 SYNTH#" : "#C6FF47 SAMPLE# | SYNTH");
+        set_text(lv_obj_get_child(s_srcBtn, 0), p ? buf : "SAMPLE | SYNTH");
+    }
+    if (s_srcNote) {
+        if (p && p->synth) {
+            std::snprintf(buf, sizeof(buf), "DRUM SYNTH  %s", crosspad::drumPresetLabel(p->drum.preset));
+            set_text(s_srcNote, buf);
+            lv_obj_remove_flag(s_srcNote, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(s_srcNote, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
     if (s_fileBtn && p && p->synth) {
-        std::snprintf(buf, sizeof(buf), LV_SYMBOL_AUDIO " SYNTH %s", crosspad::drumPresetLabel(p->drum.preset));
+        /* SYNTH is lit on the picture; this button opens the synth's settings. */
+        std::snprintf(buf, sizeof(buf), LV_SYMBOL_SETTINGS " %s", crosspad::drumPresetLabel(p->drum.preset));
         set_text(lv_obj_get_child(s_fileBtn, 0), buf);
     } else if (s_fileBtn) {
         const std::string name = s_file.empty() ? std::string(LV_SYMBOL_DIRECTORY " pick a sample")
@@ -1634,6 +1653,18 @@ void rec_start(int idx)
     show_info();
 }
 
+/// SAMPLE | SYNTH on the picture: the pad plays the other one. A pad switched
+/// to its samples with none to play opens the browser, as the choice did.
+void src_cb(lv_event_t*)
+{
+    Pad* p = pad();
+    if (!p || s_overlay || s_rec != Rec::Off) return;
+    const int idx = s_pad;
+    const bool toSynth = !p->synth;
+    set_source(idx, toSynth);
+    if (!toSynth && !p->GetSampleCount()) open_browser();
+}
+
 /// The file button: the card's browser. Nothing under it needs drawing, so
 /// the sampler panel behind the editor is hidden while it is up.
 /// The file button: a synth pad's window, the browser for a pad with a
@@ -2001,6 +2032,7 @@ void destroy_cb(lv_event_t*)
     crosspad_gui::nav_group_close(s_group);
 
     s_cont = s_wave = s_info = s_padBtn = s_fileBtn = s_revBtn = s_copyBtn = nullptr;
+    s_srcBtn = s_srcNote = nullptr;
     s_busy = s_busyText = s_busyBar = nullptr;
     s_meter = s_meterText = s_meterBar[0] = s_meterBar[1] = nullptr;
     s_volBtn = s_panBtn = s_pitchBtn = s_hpBtn = s_lpBtn = s_chokeBtn = s_modeBtn = nullptr;
@@ -2133,6 +2165,24 @@ lv_obj_t* pad_editor_create(lv_obj_t* parent, crosspad_gui::ILvglApp* app)
     lv_obj_add_event_cb(s_wave, wave_drag_cb, LV_EVENT_RELEASED, nullptr);
     lv_obj_add_event_cb(s_wave, wave_drag_cb, LV_EVENT_PRESS_LOST, nullptr);
     lv_obj_add_flag(s_wave, crosspad_gui::kDragsHorizontal);   // not a back swipe
+
+    /* What the pad plays, in the picture's corner: the picture is the
+     * source's -- a sample's waveform, the synth's own view. */
+    s_srcBtn = lv_button_create(s_wave);
+    style_button(s_srcBtn, 92, 16);
+    lv_obj_set_style_radius(s_srcBtn, 4, 0);
+    lv_obj_set_style_bg_color(s_srcBtn, kBg, 0);
+    lv_obj_set_style_bg_opa(s_srcBtn, LV_OPA_90, 0);
+    lv_obj_align(s_srcBtn, LV_ALIGN_TOP_LEFT, 0, 0);
+    lv_obj_add_event_cb(s_srcBtn, src_cb, LV_EVENT_CLICKED, nullptr);
+    lv_label_set_recolor(add_label(s_srcBtn, ""), true);
+    lv_group_add_obj(s_group, s_srcBtn);
+
+    s_srcNote = lv_label_create(s_wave);
+    lv_obj_set_style_text_font(s_srcNote, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(s_srcNote, kWave, 0);
+    lv_obj_center(s_srcNote);
+    lv_obj_add_flag(s_srcNote, LV_OBJ_FLAG_HIDDEN);
 
     /* The input, over the picture: while a take runs there is nothing to read
      * in the old waveform anyway, and this is where the eye already is. */
