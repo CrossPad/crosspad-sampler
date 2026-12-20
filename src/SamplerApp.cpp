@@ -17,6 +17,9 @@
   #include <crosspad-gui/app/App.hpp>
 #endif
 #include <crosspad/pad/PadManager.hpp>
+#include <crosspad/song/ArrangeFocus.hpp>
+#include <crosspad-gui/components/app_orchestrator.h>
+#include <crosspad-gui/components/mode_overlay.h>
 #include <crosspad/platform/PlatformServices.hpp>
 
 #include <lvgl.h>
@@ -26,9 +29,22 @@ namespace crosspad_sampler {
 
 static App* s_samplerApp = nullptr;
 
+/* Opened on a kit track's sound -- Arrange's "Kit edit", the seq view's
+ * EDIT -- the way back is the screen that sent it, with the song playing on,
+ * not the kit browser. */
+static bool opened_for_track() {
+    const crosspad::ArrangeFocus& f = crosspad::arrangeFocus();
+    return f.held() && f.seq && f.source == crosspad::SeqSource::Kit;
+}
+
+/* The way out after the save question: back to the screen that sent us when
+ * a track did, else home. Runs deferred (close_sampler_async). */
 static void sampler_back_cb() {
     if (s_samplerApp && s_samplerApp->isStarted()) {
+        auto& orch = crosspad_gui::AppOrchestrator::getInstance();
+        crosspad_gui::ILvglApp* prev = opened_for_track() ? orch.historyBack(s_samplerApp) : nullptr;
         s_samplerApp->destroyApp();
+        if (prev && !crosspad_gui::mode_overlay_open_app(prev->getName())) orch.clearHistory();
     }
     s_samplerApp = nullptr;
 }
@@ -44,6 +60,7 @@ static bool sampler_handle_back(lv_obj_t* app) {
      * UX 2000 chrome, and this click is now the only way off this screen that
      * the screen itself sees -- so nothing is lost without a question. */
     if (sampler_panel_confirm_exit()) return true;
+    if (opened_for_track()) return false;   // the framework's way back: the screen that sent us
     const auto& cb = sampler_get_platform_callbacks().kitSelector;
     const auto open = cb.openSelectorForBack ? cb.openSelectorForBack : cb.openSelector;
     if (!open) return false;
