@@ -88,8 +88,11 @@ const lv_color_t kRed   = lv_color_hex(0xFF5C5C);
 
 /* The 200 px under the 40 px top bar: the context row (4..26), the list and
  * the six type keys (30..166), LOAD and EDIT (170..198). */
-constexpr int32_t kRows    = 5;
+constexpr int32_t kRows    = 5;      ///< on the 200 px design
+constexpr int32_t kMaxRows = 12;
 constexpr int32_t kRowH    = 27;
+constexpr int32_t kDesignW = 320;
+constexpr int32_t kDesignH = 200;
 constexpr int32_t kListX   = 80;
 constexpr int32_t kListW   = 230;
 constexpr int32_t kBodyY   = 30;
@@ -150,11 +153,16 @@ lv_obj_t* s_typ[kTypes] = {};
 lv_obj_t* s_typLbl[kTypes] = {};
 lv_obj_t* s_typBar[kTypes] = {};
 lv_obj_t* s_list = nullptr;   ///< the knob: the encoder turns it, a finger drags it
-lv_obj_t* s_row[kRows] = {};
-lv_obj_t* s_rowName[kRows] = {};
-lv_obj_t* s_rowMeta[kRows] = {};
-lv_obj_t* s_rowLd[kRows] = {};
-lv_obj_t* s_rowEq[kRows] = {};
+lv_obj_t* s_row[kMaxRows] = {};
+lv_obj_t* s_rowName[kMaxRows] = {};
+lv_obj_t* s_rowMeta[kMaxRows] = {};
+lv_obj_t* s_rowLd[kMaxRows] = {};
+lv_obj_t* s_rowEq[kMaxRows] = {};
+/* A larger area than the design's 320 x 200 (the simulator's 16:9
+ * fullscreen): the list and the keys take the width, more rows the height.
+ * On the design's area these are its numbers. */
+int32_t s_rows = kRows;
+int32_t s_keyW = kKeyW;
 lv_obj_t* s_sb = nullptr;
 lv_obj_t* s_sbThumb = nullptr;
 lv_obj_t* s_load = nullptr;
@@ -753,14 +761,14 @@ void refresh() {
     uint16_t off = s_off[t];
     s_sel[t] = sel;
     if (sel < off) off = sel;
-    if (sel >= off + kRows) off = (uint16_t)(sel - kRows + 1);
-    if (n <= kRows) off = 0;
-    else if (off > n - kRows) off = (uint16_t)(n - kRows);
+    if (sel >= off + s_rows) off = (uint16_t)(sel - s_rows + 1);
+    if (n <= s_rows) off = 0;
+    else if (off > n - s_rows) off = (uint16_t)(n - s_rows);
     s_off[t] = off;
 
     crosspad::ISampleTools* st = tools();
     const bool sounding = st && st->previewing() && !s_previewKey.empty();
-    for (int j = 0; j < kRows; ++j) {
+    for (int j = 0; j < s_rows; ++j) {
         const Item* r = item_at(t, (uint16_t)(off + j));
         lv_obj_t* row = s_row[j];
         if (!r) { lv_obj_add_flag(row, LV_OBJ_FLAG_HIDDEN); continue; }
@@ -778,13 +786,13 @@ void refresh() {
         if (sounding && r->path == s_previewKey) lv_obj_remove_flag(s_rowEq[j], LV_OBJ_FLAG_HIDDEN);
         else                                     lv_obj_add_flag(s_rowEq[j], LV_OBJ_FLAG_HIDDEN);
     }
-    if (n > kRows) {
-        const int32_t H = kRows * kRowH - 3;
-        int32_t th = H * kRows / n;
+    if (n > s_rows) {
+        const int32_t H = s_rows * kRowH - 3;
+        int32_t th = H * s_rows / n;
         if (th < 14) th = 14;
         lv_obj_remove_flag(s_sb, LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_height(s_sbThumb, th);
-        lv_obj_set_y(s_sbThumb, (H - th) * off / (n - kRows));
+        lv_obj_set_y(s_sbThumb, (H - th) * off / (n - s_rows));
         lv_obj_set_style_bg_color(s_sbThumb, c, 0);
     } else {
         lv_obj_add_flag(s_sb, LV_OBJ_FLAG_HIDDEN);
@@ -805,7 +813,7 @@ void paint_load() {
         const int pct = kitBusy ? kit_load_task_progress() : 50;
         lv_obj_set_style_bg_color(s_load, kPanel, 0);
         lv_obj_remove_flag(s_loadFill, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_width(s_loadFill, kKeyW * pct / 100);
+        lv_obj_set_width(s_loadFill, s_keyW * pct / 100);
         lv_obj_set_style_bg_color(s_loadFill, c, 0);
         if (kitBusy) std::snprintf(b, sizeof b, "LOADING %d%%", pct);
         else         std::snprintf(b, sizeof b, "OPENING");
@@ -1472,7 +1480,7 @@ void list_press_cb(lv_event_t* e) {
     lv_area_t a;
     lv_obj_get_coords(s_list, &a);
     const int j = (int)((p.y - a.y1) / kRowH);
-    if (j < 0 || j >= kRows) return;
+    if (j < 0 || j >= s_rows) return;
     const uint16_t idx = (uint16_t)(s_off[s_type] + j);
     if (idx >= s_items[s_type].size()) return;
     if (idx == s_sel[s_type]) { do_load(); return; }
@@ -1606,6 +1614,14 @@ lv_obj_t* kit_selector_create(const KitSelectorConfig& config) {
     s_listAsked = false;
     for (int t = 0; t < kTypes; ++t) { s_sel[t] = s_off[t] = 0; s_seen[t] = false; }
 
+    lv_obj_update_layout(config.parent);
+    const int32_t dW = LV_MAX(0, lv_obj_get_content_width(config.parent) - kDesignW);
+    const int32_t dH = LV_MAX(0, lv_obj_get_content_height(config.parent) - kDesignH);
+    s_rows = LV_MIN(kMaxRows, kRows + dH / kRowH);
+    s_keyW = kKeyW + dW / 2;
+    const int32_t listW = kListW + dW;
+    const int32_t keysY = kKeysY + dH;
+
     lv_obj_t* root = lv_obj_create(config.parent);
     lv_obj_remove_style_all(root);
     lv_obj_set_size(root, LV_PCT(100), LV_PCT(100));
@@ -1623,20 +1639,20 @@ lv_obj_t* kit_selector_create(const KitSelectorConfig& config) {
     }
 
     /* The context row. */
-    lv_obj_t* ctx = box(root, 4, 4, 312, 22, kPanel);
+    lv_obj_t* ctx = box(root, 4, 4, 312 + dW, 22, kPanel);
     s_info = txt(ctx, &lv_font_montserrat_14, kText, "");
     lv_label_set_recolor(s_info, true);
     lv_label_set_long_mode(s_info, LV_LABEL_LONG_DOT);
     /* One line, cut with dots: without a height a dotted label wraps, and a
      * long author pushed LOADED down over the type keys. */
-    lv_obj_set_size(s_info, 300, lv_font_get_line_height(&lv_font_montserrat_14));
+    lv_obj_set_size(s_info, 300 + dW, lv_font_get_line_height(&lv_font_montserrat_14));
     lv_obj_align(s_info, LV_ALIGN_LEFT_MID, 8, 0);
 
     /* The list: one object the encoder turns, five rows drawn in it. */
     s_list = lv_CreateEditableButton(root);
     lv_obj_remove_style_all(s_list);
     lv_obj_set_pos(s_list, kListX, kBodyY);
-    lv_obj_set_size(s_list, kListW, kRows * kRowH);
+    lv_obj_set_size(s_list, listW, s_rows * kRowH);
     lv_obj_remove_flag(s_list, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_remove_flag(s_list, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
     lv_obj_add_flag(s_list, LV_OBJ_FLAG_CLICKABLE);
@@ -1651,13 +1667,13 @@ lv_obj_t* kit_selector_create(const KitSelectorConfig& config) {
     lv_obj_add_event_cb(s_list, list_press_cb, LV_EVENT_CLICKED, nullptr);
     lv_obj_add_event_cb(s_list, list_focus_cb, LV_EVENT_FOCUSED, nullptr);
     lv_group_add_obj(s_group, s_list);
-    for (int j = 0; j < kRows; ++j) {
-        lv_obj_t* r = box(s_list, 0, j * kRowH, kListW, kRowH - 3, kPanel);
+    for (int j = 0; j < s_rows; ++j) {
+        lv_obj_t* r = box(s_list, 0, j * kRowH, listW, kRowH - 3, kPanel);
         lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, 0);
         s_rowLd[j] = box(r, 2, 6, 3, kRowH - 15, kLime);
         lv_obj_set_style_radius(s_rowLd[j], 2, 0);
         s_rowName[j] = txt(r, &lv_font_montserrat_14, kText, "");
-        lv_obj_set_width(s_rowName[j], 160);
+        lv_obj_set_width(s_rowName[j], 160 + dW);
         lv_label_set_long_mode(s_rowName[j], LV_LABEL_LONG_DOT);
         lv_obj_align(s_rowName[j], LV_ALIGN_LEFT_MID, 9, 0);
         s_rowMeta[j] = txt(r, &lv_font_montserrat_10, kDim, "");
@@ -1673,7 +1689,7 @@ lv_obj_t* kit_selector_create(const KitSelectorConfig& config) {
         }
         s_row[j] = r;
     }
-    s_sb = box(root, 313, kBodyY, 2, kRows * kRowH - 3, kPanel);
+    s_sb = box(root, 313 + dW, kBodyY, 2, s_rows * kRowH - 3, kPanel);
     lv_obj_set_style_radius(s_sb, 1, 0);
     s_sbThumb = box(s_sb, 0, 0, 2, 14, kLime);
     lv_obj_set_style_radius(s_sbThumb, 1, 0);
@@ -1689,12 +1705,12 @@ lv_obj_t* kit_selector_create(const KitSelectorConfig& config) {
         lv_obj_set_style_radius(s_typBar[i], 2, 0);
         if (type_enabled((uint8_t)i)) lv_group_add_obj(s_group, s_typ[i]);
     }
-    s_load = key(root, 4, kKeysY, kKeyW, kKeyH, load_cb, nullptr);
+    s_load = key(root, 4, keysY, s_keyW, kKeyH, load_cb, nullptr);
     lv_obj_set_style_clip_corner(s_load, true, 0);
     s_loadFill = box(s_load, 0, 0, 0, 30, kLime);
     s_loadLbl = txt(s_load, &lv_font_montserrat_14, kInk, "LOAD");
     lv_group_add_obj(s_group, s_load);
-    s_edit = key(root, 162, kKeysY, kKeyW, kKeyH, edit_cb, nullptr);
+    s_edit = key(root, 162 + dW / 2, keysY, s_keyW, kKeyH, edit_cb, nullptr);
     lv_obj_center(txt(s_edit, &lv_font_montserrat_14, kText, "EDIT"));
     lv_group_add_obj(s_group, s_edit);
 
@@ -1794,7 +1810,7 @@ void reset_state() {
     s_overlay = s_info = s_list = s_sb = s_sbThumb = nullptr;
     s_load = s_loadFill = s_loadLbl = s_edit = nullptr;
     for (int i = 0; i < kTypes; ++i) s_typ[i] = s_typLbl[i] = s_typBar[i] = nullptr;
-    for (int j = 0; j < kRows; ++j) s_row[j] = s_rowName[j] = s_rowMeta[j] = s_rowLd[j] = s_rowEq[j] = nullptr;
+    for (int j = 0; j < kMaxRows; ++j) s_row[j] = s_rowName[j] = s_rowMeta[j] = s_rowLd[j] = s_rowEq[j] = nullptr;
 }
 
 } // namespace

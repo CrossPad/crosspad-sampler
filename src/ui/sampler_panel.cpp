@@ -1107,6 +1107,12 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
     lv_obj_remove_flag(cont, LV_OBJ_FLAG_SCROLLABLE);
     g_parentContainer = cont;
 
+    /* An area larger than the design's 320 x 200 (the simulator's 16:9
+     * fullscreen): the rows take the width, the pads and the picture the
+     * height, the keys stay at the bottom. Zero on the board. */
+    const int32_t dW = LV_MAX(0, lv_obj_get_content_width(parent) - 320);
+    const int32_t dH = LV_MAX(0, lv_obj_get_content_height(parent) - 200);
+
     /* The screen on the design's three bands (UX 2000 section 5.1): the
      * context row at y 34, the pads and the sound from y 60, the switches at
      * y 206. Placed, not stacked -- the gaps the design leaves are not equal,
@@ -1138,7 +1144,7 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
      * to the kit's name, which is the thing on this row worth reading. */
     lv_obj_t * top = make_row(body, 22);
     lv_obj_set_pos(top, 6, SMP_Y(35));
-    lv_obj_set_width(top, 308);
+    lv_obj_set_width(top, 308 + dW);
     padChip = lv_obj_create(top);
     lv_obj_remove_style_all(padChip);
     style_button(padChip, 56, 22);
@@ -1167,9 +1173,9 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
     }
 
     // -- the pads, and the sound of the last one --
-    lv_obj_t * mid = make_row(body, 138);
+    lv_obj_t * mid = make_row(body, 138 + dH);
     lv_obj_set_pos(mid, 6, SMP_Y(62));
-    lv_obj_set_width(mid, 308);
+    lv_obj_set_width(mid, 308 + dW);
     lv_obj_set_style_pad_column(mid, 5, 0);
 
     g_samplerPadEditorLogic = std::make_shared<PadEditorLogicHandler>();
@@ -1184,7 +1190,7 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
     /* Squares in the kit's colours on the dark, big enough for a finger:
      * 30 px and 3 between, which is what the width leaves beside the
      * waveform and the meter. */
-    constexpr int32_t kCellW = 31, kCellH = 32;   // the design's pad
+    const int32_t kCellW = 31 + dH / 4, kCellH = 32 + dH / 4;   // the design's pad, 31 x 32
     constexpr int32_t kGap  = 2;
     if (buttonFrame) {
         lv_obj_set_size(buttonFrame, 4 * kCellW + 3 * kGap, 4 * kCellH + 3 * kGap);
@@ -1254,7 +1260,8 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
 
     lv_obj_t * wavePanel = lv_obj_create(sound);
     lv_obj_remove_style_all(wavePanel);
-    lv_obj_set_size(wavePanel, WAVEFORM_CANVAS_WIDTH + 6, WAVEFORM_CANVAS_HEIGHT + 6);
+    const int32_t waveH = WAVEFORM_CANVAS_HEIGHT + 6 + (4 * kCellH + 3 * kGap - 134);
+    lv_obj_set_size(wavePanel, dW ? LV_PCT(100) : WAVEFORM_CANVAS_WIDTH + 6, waveH);
     lv_obj_set_style_bg_color(wavePanel, kPanel, 0);
     lv_obj_set_style_bg_opa(wavePanel, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(wavePanel, 6, 0);
@@ -1278,7 +1285,20 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
 
     /* The level at the right edge, in Arrange's look -- a well of segments --
      * and as tall as the picture's panel; set level with it once laid out. */
-    vuMeter = create_segment_meter(mid, WAVEFORM_CANVAS_HEIGHT + 6);
+    vuMeter = create_segment_meter(mid, waveH);
+
+    /* On a larger area the picture's canvas keeps its 150 x 70 pixels (one
+     * buffer, shared with the pad editor) and is drawn stretched over the
+     * panel. */
+    if (dW || dH) {
+        lv_obj_update_layout(body);
+        const int32_t pw = lv_obj_get_width(wavePanel) - 6, ph = waveH - 6;
+        lv_obj_align(waveformCanvas, LV_ALIGN_TOP_LEFT, 3, 3);
+        lv_obj_set_style_transform_pivot_x(waveformCanvas, 0, 0);
+        lv_obj_set_style_transform_pivot_y(waveformCanvas, 0, 0);
+        lv_obj_set_style_transform_scale_x(waveformCanvas, 256 * pw / WAVEFORM_CANVAS_WIDTH, 0);
+        lv_obj_set_style_transform_scale_y(waveformCanvas, 256 * ph / WAVEFORM_CANVAS_HEIGHT, 0);
+    }
 
     // -- the switches, and the way into the pad --
     /* The design's key row: 28 px tall, 4 px apart, filling the width.
@@ -1286,8 +1306,8 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
      * keys are grown after it -- measured on the board, they sat 22 px tall
      * and centred at y 209 instead of filling 206..234. */
     lv_obj_t * bottom = make_row(body, 28);
-    lv_obj_set_pos(bottom, 6, SMP_Y(206));
-    lv_obj_set_width(bottom, 308);
+    lv_obj_set_pos(bottom, 6, SMP_Y(206) + dH);
+    lv_obj_set_width(bottom, 308 + dW);
     lv_obj_set_style_pad_column(bottom, 4, 0);
     /* Performance switches: lit (the accent) while they hold. */
     fullLevelBtn = make_button(bottom, 80, "FULL LEVEL", [](lv_event_t *) {
