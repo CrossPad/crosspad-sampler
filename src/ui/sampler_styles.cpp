@@ -2,6 +2,7 @@
 #ifdef USE_LVGL
 
 #include <crosspad-sampler/ui/sampler_styles.hpp>
+#include "crosspad-gui/design/cp_scale.h"
 #include <crosspad-gui/theme/crosspad_theme.h>
 #include <crosspad-gui/widgets/gui_helpers.h>
 #include <crosspad-gui/CrosspadGuiVersion.hpp>
@@ -54,11 +55,11 @@ void sampler_styles_init()
     lv_style_init(&styleWaveformBox);
     lv_style_set_bg_color(&styleWaveformBox, lv_color_black());
     lv_style_set_bg_opa(&styleWaveformBox, LV_OPA_20);
-    lv_style_set_border_width(&styleWaveformBox, 2);
+    lv_style_set_border_width(&styleWaveformBox, CP_S(2));
     lv_style_set_border_color(&styleWaveformBox, CROSSPAD_THEME_SECONDARY);
-    lv_style_set_radius(&styleWaveformBox, 7);
-    lv_style_set_pad_all(&styleWaveformBox, 5);
-    lv_style_set_outline_width(&styleWaveformBox, 1);
+    lv_style_set_radius(&styleWaveformBox, CP_S(7));
+    lv_style_set_pad_all(&styleWaveformBox, CP_S(5));
+    lv_style_set_outline_width(&styleWaveformBox, CP_S(1));
     lv_style_set_text_color(&styleWaveformBox, CROSSPAD_THEME_SECONDARY);
     lv_style_set_text_font(&styleWaveformBox, &lv_font_montserrat_14);
     lv_style_set_text_opa(&styleWaveformBox, LV_OPA_100);
@@ -80,11 +81,11 @@ void sampler_styles_init()
     lv_style_set_text_color(&styleKitBrowserStatus, CROSSPAD_THEME_TEXT);
     lv_style_set_text_font(&styleKitBrowserStatus, &lv_font_montserrat_14);
     lv_style_set_radius(&styleKitBrowserStatus, 0);
-    lv_style_set_border_width(&styleKitBrowserStatus, 1);
+    lv_style_set_border_width(&styleKitBrowserStatus, CP_S(1));
     lv_style_set_border_side(&styleKitBrowserStatus, LV_BORDER_SIDE_BOTTOM);
     lv_style_set_border_color(&styleKitBrowserStatus, primary);
     lv_style_set_border_opa(&styleKitBrowserStatus, LV_OPA_40);
-    lv_style_set_pad_hor(&styleKitBrowserStatus, 9);
+    lv_style_set_pad_hor(&styleKitBrowserStatus, CP_S(9));
     lv_style_set_pad_ver(&styleKitBrowserStatus, 0);
 
     // kit browser: one row per kit
@@ -92,11 +93,11 @@ void sampler_styles_init()
     lv_style_set_bg_color(&styleKitBrowserRow, CROSSPAD_THEME_CARD_DEEP);
     lv_style_set_bg_opa(&styleKitBrowserRow, LV_OPA_COVER);
     lv_style_set_text_color(&styleKitBrowserRow, CROSSPAD_THEME_TEXT);
-    lv_style_set_radius(&styleKitBrowserRow, 9);
+    lv_style_set_radius(&styleKitBrowserRow, CP_S(9));
     lv_style_set_border_width(&styleKitBrowserRow, 0);
-    lv_style_set_pad_hor(&styleKitBrowserRow, 7);
+    lv_style_set_pad_hor(&styleKitBrowserRow, CP_S(7));
     lv_style_set_pad_ver(&styleKitBrowserRow, 0);
-    lv_style_set_pad_column(&styleKitBrowserRow, 7);
+    lv_style_set_pad_column(&styleKitBrowserRow, CP_S(7));
 
     // kit browser: the selected row
     lv_style_init(&styleKitBrowserRowSelected);
@@ -105,7 +106,7 @@ void sampler_styles_init()
 
     // kit browser: cover panel (clips the artwork to rounded corners)
     lv_style_init(&styleKitBrowserCover);
-    lv_style_set_radius(&styleKitBrowserCover, 14);
+    lv_style_set_radius(&styleKitBrowserCover, CP_S(14));
     lv_style_set_clip_corner(&styleKitBrowserCover, true);
     lv_style_set_bg_color(&styleKitBrowserCover, CROSSPAD_THEME_CARD_DEEP);
     lv_style_set_bg_opa(&styleKitBrowserCover, LV_OPA_COVER);
@@ -114,7 +115,7 @@ void sampler_styles_init()
 
     // kit browser: row thumbnail
     lv_style_init(&styleKitBrowserThumb);
-    lv_style_set_radius(&styleKitBrowserThumb, 5);
+    lv_style_set_radius(&styleKitBrowserThumb, CP_S(5));
     lv_style_set_clip_corner(&styleKitBrowserThumb, true);
     lv_style_set_bg_color(&styleKitBrowserThumb, CROSSPAD_THEME_BG_DEEP);
     lv_style_set_bg_opa(&styleKitBrowserThumb, LV_OPA_COVER);

@@ -3,6 +3,7 @@
 #ifdef USE_LVGL
 
 #include "crosspad-sampler/ui/waveform_view.hpp"
+#include "crosspad-gui/design/cp_scale.h"
 #include "crosspad-sampler/SamplerConfig.hpp"
 #include "crosspad-gui/crosspad_gui.h"
 
@@ -126,7 +127,7 @@ void waveform_view_set_file_provider(WaveformFileProvider fn, void* userData)
 lv_obj_t* waveform_view_create(lv_obj_t* parent)
 {
     lv_obj_t* cont = lv_obj_create(parent);
-    lv_obj_set_size(cont, WAVEFORM_CANVAS_WIDTH, WAVEFORM_CANVAS_HEIGHT);
+    lv_obj_set_size(cont, CP_S(WAVEFORM_CANVAS_WIDTH), CP_S(WAVEFORM_CANVAS_HEIGHT));
     lv_obj_set_style_bg_color(cont, color_from_hex(WAVEFORM_BG_COLOR), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(cont, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(cont, 0, LV_PART_MAIN);
@@ -139,14 +140,14 @@ lv_obj_t* waveform_view_create(lv_obj_t* parent)
     ++s_liveViews;
     lv_obj_t* canvas = lv_canvas_create(cont);
     attach_pixels(canvas);
-    lv_obj_set_size(canvas, WAVEFORM_CANVAS_WIDTH, WAVEFORM_CANVAS_HEIGHT);
+    lv_obj_set_size(canvas, CP_S(WAVEFORM_CANVAS_WIDTH), CP_S(WAVEFORM_CANVAS_HEIGHT));
     lv_obj_align(canvas, LV_ALIGN_TOP_LEFT, 0, 0);
     lv_obj_clear_flag(canvas, LV_OBJ_FLAG_CLICKABLE);
     lv_canvas_fill_bg(canvas, color_from_hex(WAVEFORM_BG_COLOR), LV_OPA_COVER);
 
     // Playhead, child 1.
     lv_obj_t* playhead = lv_obj_create(cont);
-    lv_obj_set_size(playhead, 2, WAVEFORM_CANVAS_HEIGHT);
+    lv_obj_set_size(playhead, CP_S(2), CP_S(WAVEFORM_CANVAS_HEIGHT));
     lv_obj_set_style_bg_color(playhead, color_from_hex(WAVEFORM_HEAD_COLOR), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(playhead, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(playhead, 0, LV_PART_MAIN);
@@ -157,7 +158,7 @@ lv_obj_t* waveform_view_create(lv_obj_t* parent)
 
     // Start marker, child 2.
     lv_obj_t* startMarker = lv_obj_create(cont);
-    lv_obj_set_size(startMarker, 2, WAVEFORM_CANVAS_HEIGHT);
+    lv_obj_set_size(startMarker, CP_S(2), CP_S(WAVEFORM_CANVAS_HEIGHT));
     lv_obj_set_style_bg_color(startMarker, color_from_hex(WAVEFORM_START_COLOR), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(startMarker, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(startMarker, 0, LV_PART_MAIN);
@@ -168,7 +169,7 @@ lv_obj_t* waveform_view_create(lv_obj_t* parent)
 
     // End marker, child 3.
     lv_obj_t* endMarker = lv_obj_create(cont);
-    lv_obj_set_size(endMarker, 2, WAVEFORM_CANVAS_HEIGHT);
+    lv_obj_set_size(endMarker, CP_S(2), CP_S(WAVEFORM_CANVAS_HEIGHT));
     lv_obj_set_style_bg_color(endMarker, color_from_hex(WAVEFORM_END_COLOR), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(endMarker, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(endMarker, 0, LV_PART_MAIN);
@@ -193,7 +194,7 @@ lv_obj_t* waveform_view_create(lv_obj_t* parent)
     // playhead, which is why they may sit on top of them in the child order.
     for (int i = 0; i < 2; ++i) {
         lv_obj_t* dim = lv_obj_create(cont);
-        lv_obj_set_size(dim, 1, WAVEFORM_CANVAS_HEIGHT);
+        lv_obj_set_size(dim, CP_S(1), CP_S(WAVEFORM_CANVAS_HEIGHT));
         lv_obj_set_style_bg_color(dim, color_from_hex(WAVEFORM_DIM_COLOR), LV_PART_MAIN);
         lv_obj_set_style_bg_opa(dim, LV_OPA_80, LV_PART_MAIN);
         lv_obj_set_style_border_width(dim, 0, LV_PART_MAIN);
@@ -364,8 +365,8 @@ static void place_dim(lv_obj_t* dim, int32_t x, int32_t w)
 {
     if (!dim) return;
     if (w <= 0) { lv_obj_add_flag(dim, LV_OBJ_FLAG_HIDDEN); return; }
-    lv_obj_set_size(dim, w, WAVEFORM_CANVAS_HEIGHT);
-    lv_obj_align(dim, LV_ALIGN_LEFT_MID, x, 0);
+    lv_obj_set_size(dim, CP_S(w), CP_S(WAVEFORM_CANVAS_HEIGHT));
+    lv_obj_align(dim, LV_ALIGN_LEFT_MID, CP_S(x), 0);
     lv_obj_remove_flag(dim, LV_OBJ_FLAG_HIDDEN);
 }
 
@@ -394,12 +395,12 @@ void waveform_view_set_markers(lv_obj_t* waveformView, float startNorm, float en
     lv_obj_t* endMarker   = lv_obj_get_child(waveformView, 3);
 
     if (startMarker) {
-        lv_obj_align(startMarker, LV_ALIGN_LEFT_MID, startX, 0);
+        lv_obj_align(startMarker, LV_ALIGN_LEFT_MID, CP_S(startX), 0);
         lv_obj_clear_flag(startMarker, LV_OBJ_FLAG_HIDDEN);
     }
 
     if (endMarker) {
-        lv_obj_align(endMarker, LV_ALIGN_LEFT_MID, endX, 0);
+        lv_obj_align(endMarker, LV_ALIGN_LEFT_MID, CP_S(endX), 0);
         lv_obj_clear_flag(endMarker, LV_OBJ_FLAG_HIDDEN);
     }
 
@@ -427,7 +428,7 @@ void waveform_view_set_playhead(lv_obj_t* waveformView, float position)
     if (const ViewBand* b = band_slot(waveformView, false)) { start = b->start; end = b->end; }
 
     const float mapped = start + position * (end - start);
-    lv_obj_align(playhead, LV_ALIGN_LEFT_MID, static_cast<int32_t>(mapped * kSpan), 0);
+    lv_obj_align(playhead, LV_ALIGN_LEFT_MID, CP_S(static_cast<int32_t>(mapped * kSpan)), 0);
     lv_obj_clear_flag(playhead, LV_OBJ_FLAG_HIDDEN);
 }
 

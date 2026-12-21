@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "crosspad-sampler/ui/kit_convert_dialog.hpp"
+#include "crosspad-gui/design/cp_scale.h"
 #include "crosspad-sampler/logic/kit_convert_task.hpp"
 #include "crosspad-sampler/logic/kit_load_task.hpp"
 #include "crosspad-sampler/SamplerPlatformCallbacks.hpp"
@@ -127,7 +128,7 @@ void progress_open() {
     /* The bar between the text and the button. */
     lv_obj_t* card = lv_obj_get_parent(row);
     s_prog.bar = lv_bar_create(card);
-    lv_obj_set_size(s_prog.bar, LV_PCT(100), 8);
+    lv_obj_set_size(s_prog.bar, LV_PCT(100), CP_S(8));
     lv_bar_set_range(s_prog.bar, 0, 100);
     lv_obj_set_style_bg_color(s_prog.bar, lv_color_make(45, 45, 45), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_prog.bar, LV_OPA_COVER, LV_PART_MAIN);

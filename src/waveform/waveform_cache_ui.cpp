@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "crosspad-sampler/waveform/waveform_cache_ui.hpp"
+#include "crosspad-gui/design/cp_scale.h"
 #include "crosspad-sampler/waveform/waveform_cache.hpp"
 #include "crosspad-sampler/waveform/waveform_loader.hpp"
 #include "crosspad-sampler/waveform/waveform_draw.hpp"
@@ -61,12 +62,12 @@ void waveform_ui_create_prompt(lv_obj_t* canvas) {
     if (!parent) return;
 
     s_promptOverlay = lv_obj_create(parent);
-    lv_obj_set_size(s_promptOverlay, lv_obj_get_width(canvas), lv_obj_get_height(canvas));
-    lv_obj_set_pos(s_promptOverlay, lv_obj_get_x(canvas), lv_obj_get_y(canvas));
+    lv_obj_set_size(s_promptOverlay, CP_S(cp_unscale(lv_obj_get_width(canvas))), CP_S(cp_unscale(lv_obj_get_height(canvas))));
+    lv_obj_set_pos(s_promptOverlay, CP_S(cp_unscale(lv_obj_get_x(canvas))), CP_S(cp_unscale(lv_obj_get_y(canvas))));
     lv_obj_set_style_bg_color(s_promptOverlay, lv_color_hex(0x222222), 0);
     lv_obj_set_style_bg_opa(s_promptOverlay, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(s_promptOverlay, 0, 0);
-    lv_obj_set_style_pad_all(s_promptOverlay, 1, 0);
+    lv_obj_set_style_pad_all(s_promptOverlay, CP_S(1), 0);
 
     s_promptGroup = lv_group_create();
     lv_indev_set_group(crosspad_gui::getGuiPlatform().getNavigationEncoder(), s_promptGroup);
@@ -75,12 +76,12 @@ void waveform_ui_create_prompt(lv_obj_t* canvas) {
     lv_obj_t* label = lv_label_create(s_promptOverlay);
     lv_label_set_text(label, "Cache all\n.wav files\nat once?");
     lv_obj_set_style_text_color(label, lv_color_hex(0xCCCCCC), 0);
-    lv_obj_align(label, LV_ALIGN_LEFT_MID, 5, 0);
+    lv_obj_align(label, LV_ALIGN_LEFT_MID, CP_S(5), 0);
 
     // Yes button
     lv_obj_t* yesBtn = lv_button_create(s_promptOverlay);
-    lv_obj_set_size(yesBtn, 60, 25);
-    lv_obj_align(yesBtn, LV_ALIGN_TOP_RIGHT, -5, 5);
+    lv_obj_set_size(yesBtn, CP_S(60), CP_S(25));
+    lv_obj_align(yesBtn, LV_ALIGN_TOP_RIGHT, CP_S(-5), CP_S(5));
     lv_obj_add_style(yesBtn, &styleButton, 0);
     lv_obj_add_style(yesBtn, &styleButtonPressed, LV_STATE_PRESSED);
     lv_obj_t* yl = lv_label_create(yesBtn);
@@ -118,8 +119,8 @@ void waveform_ui_create_prompt(lv_obj_t* canvas) {
 
     // No button
     lv_obj_t* noBtn = lv_button_create(s_promptOverlay);
-    lv_obj_set_size(noBtn, 60, 25);
-    lv_obj_align(noBtn, LV_ALIGN_BOTTOM_RIGHT, -5, -5);
+    lv_obj_set_size(noBtn, CP_S(60), CP_S(25));
+    lv_obj_align(noBtn, LV_ALIGN_BOTTOM_RIGHT, CP_S(-5), CP_S(-5));
     lv_obj_add_style(noBtn, &styleButton, 0);
     lv_obj_add_style(noBtn, &styleButtonPressed, LV_STATE_PRESSED);
     lv_obj_t* nl = lv_label_create(noBtn);
@@ -154,20 +155,20 @@ void waveform_ui_create_progress(lv_obj_t* canvas) {
     if (!parent) return;
 
     s_progressOverlay = lv_obj_create(parent);
-    lv_obj_set_size(s_progressOverlay, lv_obj_get_width(canvas), lv_obj_get_height(canvas));
-    lv_obj_set_pos(s_progressOverlay, lv_obj_get_x(canvas), lv_obj_get_y(canvas));
+    lv_obj_set_size(s_progressOverlay, CP_S(cp_unscale(lv_obj_get_width(canvas))), CP_S(cp_unscale(lv_obj_get_height(canvas))));
+    lv_obj_set_pos(s_progressOverlay, CP_S(cp_unscale(lv_obj_get_x(canvas))), CP_S(cp_unscale(lv_obj_get_y(canvas))));
     lv_obj_set_style_bg_color(s_progressOverlay, lv_color_hex(0x222222), 0);
     lv_obj_set_style_bg_opa(s_progressOverlay, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(s_progressOverlay, 0, 0);
-    lv_obj_set_style_pad_all(s_progressOverlay, 8, 0);
+    lv_obj_set_style_pad_all(s_progressOverlay, CP_S(8), 0);
 
     s_progressLabel = lv_label_create(s_progressOverlay);
     lv_label_set_text(s_progressLabel, "Caching...");
     lv_obj_set_style_text_color(s_progressLabel, lv_color_hex(0xCCCCCC), 0);
-    lv_obj_align(s_progressLabel, LV_ALIGN_TOP_MID, 0, 5);
+    lv_obj_align(s_progressLabel, LV_ALIGN_TOP_MID, 0, CP_S(5));
 
     s_progressBar = lv_bar_create(s_progressOverlay);
-    lv_obj_set_size(s_progressBar, lv_obj_get_width(canvas) - 20, 15);
+    lv_obj_set_size(s_progressBar, CP_S(cp_unscale(lv_obj_get_width(canvas)) - 20), CP_S(15));
     lv_obj_center(s_progressBar);
     lv_bar_set_range(s_progressBar, 0, 100);
     lv_bar_set_value(s_progressBar, 0, LV_ANIM_OFF);
