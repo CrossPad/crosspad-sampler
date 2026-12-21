@@ -50,6 +50,7 @@
 #include "crosspad-gui/components/encoder_accel.h"
 #include "crosspad-gui/widgets/gui_helpers.h"
 #include "crosspad-gui/components/touch_gesture.h"
+#include "crosspad-gui/components/wave_shape.h"
 
 #include <crosspad/led/ColorList.hpp>
 #include <crosspad/led/HtmlColor.hpp>
@@ -181,6 +182,7 @@ uint32_t s_frames = 0;
 uint32_t s_rate = 48000;
 uint32_t s_start = 0, s_end = 0;          // what the pad plays
 crosspad::WaveOverview s_ov;              // the picture drawn
+crosspad_gui::WaveShape s_shape;          // and as a larger display draws it
 bool     s_ovPending = false;
 bool     s_viewWanted = false;            // a picture asked for while a job ran
 uint32_t s_wantA = 0, s_wantB = 0;
@@ -304,11 +306,21 @@ int color_index(uint32_t rgb)
 
 // ── the picture ────────────────────────────────────────────────────────────
 
+/// Columns to ask a picture for: kCols, or on a display finer than the
+/// CrossPad's one per pixel of the box it is drawn in.
+uint16_t view_cols()
+{
+    if (cp_ui_scale() <= 1.0f || !s_wave) return kCols;
+    lv_obj_update_layout(s_wave);
+    const int32_t w = lv_obj_get_content_width(s_wave);
+    return w > 0 ? (uint16_t)std::min<int32_t>(w, 4096) : kCols;
+}
+
 void request_view(uint32_t a, uint32_t b)
 {
     auto* st = tools();
     if (!st || s_file.empty()) return;
-    if (st->requestOverview(s_file, a, b, kCols)) {
+    if (st->requestOverview(s_file, a, b, view_cols())) {
         s_ovPending = true;
         s_viewWanted = false;
     } else {
@@ -402,7 +414,11 @@ void wave_draw_cb(lv_event_t* e)
     const int32_t xs = frame_x(s_start, box, rev), xe = frame_x(s_end, box, rev);
     if (xs != xe) fill(layer, std::min(xs, xe), box.y1, std::max(xs, xe), box.y2, kLoopBg);
     const size_t cols = s_ov.lo.size();
-    for (size_t c = 0; c < cols; ++c) {
+    if (cp_ui_scale() > 1.0f && s_ov.hi16.size() == cols && s_ov.lo16.size() == cols) {
+        s_shape.set(box, s_ov.lo16, s_ov.hi16, rev);
+        s_shape.draw(layer, box.x1, box.x2, kWaveOff);
+        if (s_end > a && s_start < s_ov.end) s_shape.draw(layer, std::min(xs, xe), std::max(xs, xe), kWave);
+    } else for (size_t c = 0; c < cols; ++c) {
         int32_t x = box.x1 + (int32_t)(c * w / cols);
         if (rev) x = box.x1 + box.x2 - x;
         const uint32_t f = a + (uint32_t)((uint64_t)c * len / cols);

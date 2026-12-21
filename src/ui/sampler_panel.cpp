@@ -635,6 +635,11 @@ static void set_live_scope_capture(bool enabled) {
 static void waveform_mode_click_cb(lv_event_t*);
 static void sync_engine_view();
 
+/// The scope's size in design px: the waveform canvas', or the whole panel's
+/// where the waveform is drawn at the display's own pixels.
+static int32_t scopeW = WAVEFORM_CANVAS_WIDTH;
+static int32_t scopeH = WAVEFORM_CANVAS_HEIGHT;
+
 /// (Re)create the scope view if it doesn't exist yet. create_scope_view()
 /// needs a ~21 KB contiguous PSRAM block; a fragmented heap at panel-create
 /// time (e.g. right after browsing 40 kits' thumbnails in the selector) can
@@ -645,7 +650,7 @@ static void sync_engine_view();
 static void ensure_scope_view() {
     if (scopeView || !waveformCanvas) return;
     lv_obj_t* cont = lv_obj_get_parent(waveformCanvas);
-    scopeView = create_scope_view(cont, WAVEFORM_CANVAS_WIDTH, WAVEFORM_CANVAS_HEIGHT);
+    scopeView = create_scope_view(cont, scopeW, scopeH);
     if (!scopeView) return;
     lv_obj_center(scopeView);   // over the waveform, in its panel
     lv_obj_add_flag(scopeView, LV_OBJ_FLAG_HIDDEN);
@@ -1272,6 +1277,8 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
     lv_obj_add_event_cb(waveformCanvas, waveform_mode_click_cb, LV_EVENT_CLICKED, nullptr);
 
     scopeView = nullptr;
+    scopeW = WAVEFORM_CANVAS_WIDTH;
+    scopeH = WAVEFORM_CANVAS_HEIGHT;
     ensure_scope_view();
     scopeSourceKind = -2;
     waveformDisplayMode = WaveformDisplayMode::File;
@@ -1290,15 +1297,25 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
 
     /* On a larger area the picture's canvas keeps its 150 x 70 pixels (one
      * buffer, shared with the pad editor) and is drawn stretched over the
-     * panel. */
+     * panel; a fine one is simply made the panel's size. */
     if (dW || dH) {
         lv_obj_update_layout(body);
         const int32_t pw = cp_unscale(lv_obj_get_width(wavePanel)) - 6, ph = waveH - 6;
         lv_obj_align(waveformCanvas, LV_ALIGN_TOP_LEFT, CP_S(3), CP_S(3));
-        lv_obj_set_style_transform_pivot_x(waveformCanvas, 0, 0);
-        lv_obj_set_style_transform_pivot_y(waveformCanvas, 0, 0);
-        lv_obj_set_style_transform_scale_x(waveformCanvas, 256 * pw / WAVEFORM_CANVAS_WIDTH, 0);
-        lv_obj_set_style_transform_scale_y(waveformCanvas, 256 * ph / WAVEFORM_CANVAS_HEIGHT, 0);
+        if (waveform_view_fine()) {
+            lv_obj_set_size(waveformCanvas, CP_S(pw), CP_S(ph));
+            // The scope over it, as large; its spectrum is 320 columns at most.
+            if (scopeView) lv_obj_delete(scopeView);
+            scopeView = nullptr;
+            scopeW = LV_MIN(pw, 320);
+            scopeH = ph;
+            ensure_scope_view();
+        } else {
+            lv_obj_set_style_transform_pivot_x(waveformCanvas, 0, 0);
+            lv_obj_set_style_transform_pivot_y(waveformCanvas, 0, 0);
+            lv_obj_set_style_transform_scale_x(waveformCanvas, 256 * pw / WAVEFORM_CANVAS_WIDTH, 0);
+            lv_obj_set_style_transform_scale_y(waveformCanvas, 256 * ph / WAVEFORM_CANVAS_HEIGHT, 0);
+        }
     }
 
     // -- the switches, and the way into the pad --
