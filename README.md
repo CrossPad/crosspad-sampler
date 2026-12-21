@@ -4,6 +4,7 @@ Sample player with 16 pads, waveform editing, kit management
 
 ## Changelog
 
+- **0.29.0**: sharp at any window size on the PC simulator (`--hires`)
 - **0.28.0**: BACK from a kit track's sound returns to Arrange
 - **0.27.0**: pads can play a drum synthesizer voice
 - **0.26.1**: pad editor START and END keep their own fine steps
