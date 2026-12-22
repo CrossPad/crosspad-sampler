@@ -273,7 +273,7 @@ bool kit_gate_pre_launch(crosspad_gui::ILvglApp* app, lv_obj_t* app_container) {
     auto* currentKit = crosspad::getKitManager()
                        ? crosspad::getKitManager()->getCurrentKit()
                        : nullptr;
-    if (!kits && currentKit != nullptr) {
+    if (!kits && (currentKit != nullptr || (s_host.kitElsewhere && s_host.kitElsewhere()))) {
         screen_visited(ScreenTok{static_cast<App*>(app), false});
         return true;
     }
