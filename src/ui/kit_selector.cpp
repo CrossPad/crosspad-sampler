@@ -295,8 +295,7 @@ lv_obj_t* txt(lv_obj_t* p, const lv_font_t* f, lv_color_t c, const char* s) {
 lv_obj_t* key(lv_obj_t* p, int32_t x, int32_t y, int32_t w, int32_t h, lv_event_cb_t cb, void* ud) {
     lv_obj_t* b = box(p, x, y, w, h, kPanel);
     lv_obj_set_style_bg_color(b, kPress, LV_STATE_PRESSED);
-    lv_obj_set_style_outline_color(b, lv_color_white(), LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_width(b, CP_S(2), LV_STATE_FOCUS_KEY);
+    crosspad_gui::nav_focus_ring(b, lv_color_white());
     lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
     return b;
@@ -776,7 +775,7 @@ void refresh() {
         const bool s = off + j == sel;
         lv_obj_set_style_bg_opa(row, s ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(row, CP_S(s ? 2 : 0), 0);
-        lv_obj_set_style_border_color(row, c, 0);
+        lv_obj_set_style_border_color(row, s_listEditing ? c : crosspad_gui::kNavPicked, 0);
         set_text(s_rowName[j], r->name.c_str());
         lv_obj_set_style_text_color(s_rowName[j], r->kind == Kind::NewKit ? c : kText, 0);
         meta_text(*r, b, sizeof b);
@@ -1224,8 +1223,7 @@ lv_obj_t* card_row(const char* tag, const char* value, lv_event_cb_t cb, void* u
     lv_obj_set_style_bg_color(row, kPress, LV_STATE_PRESSED);
     lv_obj_set_style_pad_hor(row, CP_S(7), 0);
     lv_obj_set_style_pad_column(row, CP_S(6), 0);
-    lv_obj_set_style_outline_color(row, lv_color_white(), LV_STATE_FOCUSED);
-    lv_obj_set_style_outline_width(row, CP_S(2), LV_STATE_FOCUSED);
+    crosspad_gui::nav_focus_ring(row);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
@@ -1261,8 +1259,7 @@ lv_obj_t* card_button(const char* text, lv_event_cb_t cb, bool accent) {
     lv_obj_set_style_bg_color(row, accent ? c : kPanel, 0);
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(row, kPress, LV_STATE_PRESSED);
-    lv_obj_set_style_outline_color(row, lv_color_white(), LV_STATE_FOCUSED);
-    lv_obj_set_style_outline_width(row, CP_S(2), LV_STATE_FOCUSED);
+    crosspad_gui::nav_focus_ring(row);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(row, cb, LV_EVENT_CLICKED, nullptr);
@@ -1435,7 +1432,9 @@ void leave_list(void*) {
 void list_focus_cb(lv_event_t*) {
     const bool editing = s_group && lv_group_get_editing(s_group);
     if (s_listEditing && !editing) lv_async_call(leave_list, nullptr);
+    if (s_listEditing == editing) return;
     s_listEditing = editing;
+    refresh();   // the kit picked: the focus, or what LOAD and EDIT act on
 }
 
 void load_cb(lv_event_t*) { do_load(); }
