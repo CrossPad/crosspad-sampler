@@ -657,6 +657,7 @@ static void ensure_scope_view() {
     scope_view_set_active(scopeView, false);
     lv_obj_add_event_cb(scopeView, waveform_mode_click_cb, LV_EVENT_CLICKED, nullptr);
     crosspad_gui::nav_focus_ring(scopeView, kFocus);
+    lv_obj_set_style_outline_pad(scopeView, 0, LV_STATE_FOCUS_KEY);   // it draws over its whole area
 }
 
 static void apply_waveform_display_mode() {
@@ -1408,6 +1409,8 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
     lv_group_add_obj(g_sampler, pickKitBtn);
     lv_group_add_obj(g_sampler, kitPitchBtn);
     lv_group_add_obj(g_sampler, waveformModeLabel);
+    crosspad_gui::nav_focus_ring(waveformModeLabel, kFocus);
+    lv_obj_set_style_outline_pad(waveformModeLabel, CP_S(1), LV_STATE_FOCUS_KEY);   // round the text, not over it
     if (scopeView) lv_group_add_obj(g_sampler, scopeView);
     lv_group_add_obj(g_sampler, fullLevelBtn);
     lv_group_add_obj(g_sampler, levelsBtn);
