@@ -490,17 +490,11 @@ void unsavedModalCb(bool save, void*) {
     if (save) {
         saveKitNow();
     } else {
-        // Discard: the card still holds the last saved kit, so re-reading it
-        // undoes the edits, and the bank has to be rebuilt from what came back.
-        auto* mgr = crosspad::getKitManager();
-        KitInfo* kit = currentKit();
-        if (mgr && kit) {
-            kit->parsed = false;   // loadKit() reads only a kit that is not
-            mgr->loadKit(*kit);
+        if (KitInfo* kit = currentKit()) {
             kit->instrument.dirty = false;
-            for (int i = 0; i < KIT_PADS; ++i) kit->pads[i].dirtyModified = false;
-            rebuildBank();
+            for (auto& pad : kit->pads) pad.dirtyModified = false;
         }
+        kit_load_task_discard_edits();
     }
     closeNow();
 }

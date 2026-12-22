@@ -31,6 +31,11 @@ void kit_load_task_poll();
 ///                      a kit is already current and only the pads need work.
 void kit_load_task_start(bool onlyModified, int kitId = -1);
 
+/// The current kit as the card has it, in memory and in the engine: what
+/// Discard does with a player's edits. LVGL thread; during a load, once that
+/// one has reported.
+void kit_load_task_discard_edits();
+
 /// True while a background load task is running.
 bool kit_load_task_is_loading();
 
