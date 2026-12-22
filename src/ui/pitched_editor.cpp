@@ -7,6 +7,7 @@
 
 #include <lvgl.h>
 #include "crosspad-gui/design/cp_scale.h"
+#include "crosspad-gui/components/nav_group.h"
 
 #include "crosspad-sampler/SamplerConfig.hpp"
 #include "crosspad-sampler/SamplerPlatformCallbacks.hpp"
@@ -41,9 +42,6 @@ namespace {
 
 // ── Shared accessors ────────────────────────────────────────────────────
 
-lv_indev_t* getEncoder() {
-    return crosspad_gui::getGuiPlatform().getNavigationEncoder();
-}
 
 KitInfo* currentKit() {
     auto* mgr = crosspad::getKitManager();
@@ -95,7 +93,6 @@ const char* baseName(const std::string& path) {
 
 lv_obj_t*   s_cont      = nullptr;
 lv_group_t* s_group     = nullptr;
-lv_group_t* s_priorGroup = nullptr;
 lv_timer_t* s_timer     = nullptr;
 uint32_t    s_backToken = 0;
 
@@ -543,7 +540,6 @@ std::string zonePathFor(const KitInfo& kit, const std::string& picked) {
 void browseLoadCb(lv_event_t* e) {
     lv_obj_t* btn = (lv_obj_t*)lv_event_get_target(e);
     lv_obj_delete_async(lv_obj_get_parent(btn));
-    lv_indev_set_group(getEncoder(), s_group);
 
     crosspad_gui::FileItem picked = GetCurrentFile();
     if (picked.path.empty() || picked.isFolder) return;
@@ -670,10 +666,7 @@ lv_obj_t* pitched_editor_create(lv_obj_t* parent) {
     lv_obj_add_style(s_cont, &styleAppContainer, 0);
     lv_obj_remove_flag(s_cont, LV_OBJ_FLAG_SCROLLABLE);
 
-    s_group = lv_group_create();
-    lv_group_set_wrap(s_group, true);
-    s_priorGroup = lv_indev_get_group(getEncoder());
-    lv_indev_set_group(getEncoder(), s_group);
+    s_group = crosspad_gui::nav_group_open();
 
     // Creating a spinbox fires its own VALUE_CHANGED, and the widget a handler
     // reaches may not exist yet -- the build is a sync like any other.
@@ -961,13 +954,7 @@ lv_obj_t* pitched_editor_create(lv_obj_t* parent) {
         crosspad_gui::ui_back_remove(s_backToken);
         s_backToken = 0;
         if (s_timer) { lv_timer_delete(s_timer); s_timer = nullptr; }
-        lv_indev_restore_group(getEncoder(), s_priorGroup);
-        s_priorGroup = nullptr;
-        if (s_group) {
-            lv_group_remove_all_objs(s_group);
-            lv_group_delete(s_group);
-            s_group = nullptr;
-        }
+        crosspad_gui::nav_group_close(s_group);
         s_cont = nullptr;
         s_padPanel = s_instPanel = s_zoneList = s_waveform = nullptr;
         s_tabPadBtn = s_tabInstBtn = nullptr;

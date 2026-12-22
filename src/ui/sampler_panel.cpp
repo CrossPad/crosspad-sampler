@@ -4,6 +4,7 @@
 
 #include <lvgl.h>
 #include "crosspad-gui/design/cp_scale.h"
+#include "crosspad-gui/components/nav_group.h"
 #include "crosspad-sampler/SamplerPlatformCallbacks.hpp"
 #include "crosspad-sampler/SamplerConfig.hpp"
 #include "crosspad-sampler/ui/sampler_panel.hpp"
@@ -1100,9 +1101,7 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
         *actualSamples = count;
         return WaveformStatus::Ok;
     }, nullptr);
-    g_sampler = lv_group_create(); // create the group for the sampler buttons
-    lv_indev_t * navEncoder = crosspad_gui::getGuiPlatform().getNavigationEncoder();
-    if (navEncoder) lv_indev_set_group(navEncoder, g_sampler); // set the group for the encoder input device
+    g_sampler = crosspad_gui::nav_group_open();
     lv_obj_t * cont = lv_obj_create(parent);
     lv_obj_set_size(cont, CP_S(cp_unscale(lv_obj_get_content_width(parent))), CP_S(cp_unscale(lv_obj_get_content_height(parent))));
     lv_obj_center(cont);
@@ -1471,8 +1470,7 @@ void sampler_panel_destroy(lv_obj_t * panel)
     crosspad::getPadManager().unregisterPadLogic("Pad editor");
     g_samplerPadEditorLogic.reset();
 
-    lv_group_delete(g_sampler); // delete the group
-    g_sampler = NULL;           // freed: never hand it out again
+    crosspad_gui::nav_group_close(g_sampler);
     lv_subject_deinit(&s_pad_sampler);
     lv_subject_deinit(&s_kit_name);
     lv_subject_deinit(&s_audio_idx);
@@ -1510,7 +1508,6 @@ void sampler_panel_destroy(lv_obj_t * panel)
     vuMeter = nullptr;
     scopeSourceKind = -2;
     timerPad = nullptr;
-    g_sampler = nullptr;
     /* On the top layer, not in the panel: it would outlive it. */
     if (g_saveConfirmDialog) ui_modal_confirm_dismiss(g_saveConfirmDialog, false);
 
@@ -1529,10 +1526,6 @@ void sampler_panel_destroy(lv_obj_t * panel)
 
     auto* statusPtr = crosspad::getPlatformServices().status;
     if (statusPtr) statusPtr->keypadDirty = true; // refresh the keypad RGB
-
-    lv_indev_t * navEncoder = crosspad_gui::getGuiPlatform().getNavigationEncoder();
-    // The caller restores the encoder group.
-    (void)navEncoder;
 }
 
 // ── Accessors for shared logic objects ──────────────────────────────────

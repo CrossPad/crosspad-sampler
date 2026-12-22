@@ -32,6 +32,7 @@
 
 #include <crosspad-sampler/ui/kit_selector.hpp>
 #include "crosspad-gui/design/cp_scale.h"
+#include "crosspad-gui/components/nav_group.h"
 #include <crosspad-sampler/SamplerPlatformCallbacks.hpp>
 #include <crosspad-sampler/logic/kit_load_task.hpp>
 #include <crosspad-sampler/ui/sampler_styles.hpp>
@@ -173,7 +174,6 @@ lv_obj_t* s_edit = nullptr;
 
 lv_group_t* s_group = nullptr;
 bool        s_listEditing = false;   ///< the list was being turned when it last got FOCUSED
-lv_group_t* s_prevGroup = nullptr;
 lv_timer_t* s_timer = nullptr;
 uint32_t    s_backToken = 0;
 
@@ -239,7 +239,6 @@ bool        s_delArmed  = false;
 
 // ── Small things ─────────────────────────────────────────────────────────────
 
-lv_indev_t* encoder() { return crosspad_gui::getGuiPlatform().getNavigationEncoder(); }
 crosspad::IKitManager* kits() { return crosspad::getKitManager(); }
 crosspad::ISampleTools* tools() { return crosspad::getPlatformServices().sampleTools; }
 crosspad::ISongEngine* songs() { return crosspad::getPlatformServices().songEngine; }
@@ -1069,9 +1068,7 @@ void card_paint() {
 
 void typing_close() {
     if (!s_typing) return;
-    if (lv_indev_t* enc = encoder()) lv_indev_set_group(enc, s_cardGroup ? s_cardGroup : s_group);
-    /* Deferred: the click that closed it is still being read out of this group. */
-    if (s_typeGroup) { lv_group_delete_deferred(s_typeGroup); s_typeGroup = nullptr; }
+    crosspad_gui::nav_group_close(s_typeGroup);
     lv_obj_delete_async(s_typing);
     s_typing   = nullptr;
     s_typeArea = nullptr;
@@ -1081,8 +1078,7 @@ void typing_close() {
 void card_close() {
     typing_close();
     if (!s_card) return;
-    if (lv_indev_t* enc = encoder()) lv_indev_set_group(enc, s_group);
-    if (s_cardGroup) { lv_group_delete_deferred(s_cardGroup); s_cardGroup = nullptr; }
+    crosspad_gui::nav_group_close(s_cardGroup);
     lv_obj_delete_async(s_card);
     s_card = s_cardTitle = s_delRow = nullptr;
     for (int i = 0; i < kFields; ++i) s_cardRow[i] = s_cardVal[i] = nullptr;
@@ -1162,8 +1158,7 @@ void type_field(Field field) {
     lv_obj_set_flex_flow(s_typing, LV_FLEX_FLOW_COLUMN);
     lv_obj_remove_flag(s_typing, LV_OBJ_FLAG_SCROLLABLE);
 
-    s_typeGroup = lv_group_create();
-    if (lv_indev_t* enc = encoder()) lv_indev_set_group(enc, s_typeGroup);
+    s_typeGroup = crosspad_gui::nav_group_open();
 
     lv_obj_t* title = txt(s_typing, &lv_font_montserrat_10, lv_color_hex(kTypeCol[s_type]),
                           kFieldTitle[(int)field]);
@@ -1313,8 +1308,7 @@ void open_card() {
     lv_obj_set_scroll_dir(s_card, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(s_card, LV_SCROLLBAR_MODE_OFF);
 
-    s_cardGroup = lv_group_create();
-    if (lv_indev_t* enc = encoder()) lv_indev_set_group(enc, s_cardGroup);
+    s_cardGroup = crosspad_gui::nav_group_open();
 
     /* The title: the name, and what kind of thing it is, in the list's colour. */
     lv_obj_t* head = lv_obj_create(s_card);
@@ -1632,12 +1626,7 @@ lv_obj_t* kit_selector_create(const KitSelectorConfig& config) {
     lv_obj_add_event_cb(root, overlay_deleted_cb, LV_EVENT_DELETE, nullptr);
     s_overlay = root;
 
-    s_group = lv_group_create();
-    lv_group_set_wrap(s_group, true);
-    if (lv_indev_t* enc = encoder()) {
-        s_prevGroup = lv_indev_get_group(enc);
-        lv_indev_set_group(enc, s_group);
-    }
+    s_group = crosspad_gui::nav_group_open();
 
     /* The context row. */
     lv_obj_t* ctx = box(root, 4, 4, 312 + dW, 22, kPanel);
@@ -1772,15 +1761,10 @@ void reset_state() {
         s_padLogicPushed = false;
     }
 
-    /* A card or its keyboard still up: their groups are not children of the
-     * screen, so they go here, and the encoder may be reading one of them --
-     * it goes back to the list's group before either is freed. */
-    if (lv_indev_t* enc = encoder()) {
-        lv_group_t* g = lv_indev_get_group(enc);
-        if (g == s_typeGroup || g == s_cardGroup) lv_indev_set_group(enc, s_group);
-    }
-    if (s_typeGroup) { lv_group_delete(s_typeGroup); s_typeGroup = nullptr; }
-    if (s_cardGroup) { lv_group_delete(s_cardGroup); s_cardGroup = nullptr; }
+    /* A card or its keyboard may still be up; their groups are not children
+     * of the screen. */
+    crosspad_gui::nav_group_close(s_typeGroup);
+    crosspad_gui::nav_group_close(s_cardGroup);
     s_card = s_typing = s_typeArea = s_cardTitle = s_delRow = nullptr;
     for (int i = 0; i < kFields; ++i) s_cardRow[i] = s_cardVal[i] = nullptr;
     s_cardKit  = -1;
@@ -1789,11 +1773,7 @@ void reset_state() {
     if (s_backToken) { crosspad_gui::ui_back_remove(s_backToken); s_backToken = 0; }
     if (s_timer) { lv_timer_delete(s_timer); s_timer = nullptr; }
 
-    if (lv_indev_t* enc = encoder()) {
-        if (lv_indev_get_group(enc) == s_group) lv_indev_restore_group(enc, s_prevGroup);
-    }
-    s_prevGroup = nullptr;
-    if (s_group) { lv_group_delete(s_group); s_group = nullptr; }
+    crosspad_gui::nav_group_close(s_group);
     s_listEditing = false;
 
     /* Swapped out, not cleared: a cleared vector keeps its block. */

@@ -2,6 +2,7 @@
 
 #include "crosspad-sampler/waveform/waveform_cache_ui.hpp"
 #include "crosspad-gui/design/cp_scale.h"
+#include "crosspad-gui/components/nav_group.h"
 #include "crosspad-sampler/waveform/waveform_cache.hpp"
 #include "crosspad-sampler/waveform/waveform_loader.hpp"
 #include "crosspad-sampler/waveform/waveform_draw.hpp"
@@ -26,24 +27,12 @@ bool userAskedAboutCache = false;
 bool userWantsCaching    = false;
 
 static lv_obj_t*   s_promptOverlay  = nullptr;
-static lv_obj_t*   s_prevFocused    = nullptr;
 static lv_group_t* s_promptGroup    = nullptr;
 
 static lv_obj_t*   s_progressOverlay = nullptr;
 static lv_obj_t*   s_progressBar     = nullptr;
 static lv_obj_t*   s_progressLabel   = nullptr;
 static lv_timer_t* s_progressTimer   = nullptr;
-
-// ── Focus helpers — uses crosspad-gui's encoder input device ────────────
-
-static void restore_focus_after_prompt() {
-    if (s_promptGroup) { lv_group_delete(s_promptGroup); s_promptGroup = nullptr; }
-    if (s_prevFocused) {
-        lv_group_t* g = lv_obj_get_group(s_prevFocused);
-        if (g) { lv_indev_set_group(crosspad_gui::getGuiPlatform().getNavigationEncoder(), g); lv_group_focus_obj(s_prevFocused); }
-        s_prevFocused = nullptr;
-    }
-}
 
 // ── Public API ──────────────────────────────────────────────────────────
 
@@ -53,10 +42,6 @@ void waveform_ui_draw_empty(lv_obj_t* canvas) {
 
 void waveform_ui_create_prompt(lv_obj_t* canvas) {
     if (s_promptOverlay) return;
-
-    // Save current focus
-    lv_group_t* cur = lv_indev_get_group(crosspad_gui::getGuiPlatform().getNavigationEncoder());
-    if (cur) s_prevFocused = lv_group_get_focused(cur);
 
     lv_obj_t* parent = lv_obj_get_parent(canvas);
     if (!parent) return;
@@ -69,8 +54,7 @@ void waveform_ui_create_prompt(lv_obj_t* canvas) {
     lv_obj_set_style_border_width(s_promptOverlay, 0, 0);
     lv_obj_set_style_pad_all(s_promptOverlay, CP_S(1), 0);
 
-    s_promptGroup = lv_group_create();
-    lv_indev_set_group(crosspad_gui::getGuiPlatform().getNavigationEncoder(), s_promptGroup);
+    s_promptGroup = crosspad_gui::nav_group_open();
 
     // Question
     lv_obj_t* label = lv_label_create(s_promptOverlay);
@@ -96,7 +80,7 @@ void waveform_ui_create_prompt(lv_obj_t* canvas) {
         userWantsCaching    = true;
 
         lv_obj_t* cv = (lv_obj_t*)lv_event_get_user_data(e);
-        restore_focus_after_prompt();
+        crosspad_gui::nav_group_close(s_promptGroup);
         waveform_ui_destroy_prompt();
 
         // Count pads and start caching
@@ -135,7 +119,7 @@ void waveform_ui_create_prompt(lv_obj_t* canvas) {
         userWantsCaching    = false;
 
         lv_obj_t* cv = (lv_obj_t*)lv_event_get_user_data(e);
-        restore_focus_after_prompt();
+        crosspad_gui::nav_group_close(s_promptGroup);
         waveform_ui_destroy_prompt();
         if (cv) waveform_draw_empty(cv);
     }, LV_EVENT_CLICKED, canvas);

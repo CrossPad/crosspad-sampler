@@ -41,6 +41,7 @@
 
 #include <lvgl.h>
 #include "crosspad-gui/design/cp_scale.h"
+#include "crosspad-gui/components/nav_group.h"
 #include "crosspad-sampler/SamplerPlatformCallbacks.hpp"
 #include "crosspad-sampler/SamplerConfig.hpp"
 #include "crosspad-sampler/ui/pad_editor.hpp"
@@ -170,7 +171,6 @@ lv_obj_t* s_delBtn = nullptr;
 lv_obj_t* s_overlay = nullptr;
 lv_timer_t* s_timer = nullptr;
 lv_group_t* s_group = nullptr;
-lv_group_t* s_priorGroup = nullptr;       // restored on destroy
 lv_group_t* s_overlayGroup = nullptr;
 uint32_t s_backToken = 0;
 crosspad_gui::ILvglApp* s_app = nullptr;
@@ -215,7 +215,6 @@ uint32_t s_synthAt = 0;
 lv_obj_t* s_synthBtns[16] = {};           // the synth window's values, by SynthField
 int      s_color = 0;                     // index into ColorList, the COLOR button's
 
-inline lv_indev_t* encoder() { return crosspad_gui::getGuiPlatform().getNavigationEncoder(); }
 inline crosspad::ISampleTools* tools() { return crosspad::getPlatformServices().sampleTools; }
 
 KitInfo* kit()
@@ -1130,9 +1129,7 @@ void close_overlay()
 {
     if (!s_overlay) return;
     for (auto& b : s_synthBtns) b = nullptr;   // the synth window's, if it was that
-    lv_indev_set_group(encoder(), s_group);
-    lv_group_delete_deferred(s_overlayGroup);     // the click that closed it is still being read
-    s_overlayGroup = nullptr;
+    crosspad_gui::nav_group_close(s_overlayGroup);
     lv_obj_delete_async(s_overlay);
     s_overlay = nullptr;
 }
@@ -1148,8 +1145,7 @@ void open_overlay(const char* title)
     lv_obj_set_style_pad_all(s_overlay, CP_S(6), 0);
     lv_obj_set_style_pad_row(s_overlay, CP_S(3), 0);
     lv_obj_set_flex_flow(s_overlay, LV_FLEX_FLOW_COLUMN);
-    s_overlayGroup = lv_group_create();
-    lv_indev_set_group(encoder(), s_overlayGroup);
+    s_overlayGroup = crosspad_gui::nav_group_open();
     lv_obj_t* t = lv_label_create(s_overlay);
     lv_obj_set_style_text_color(t, kText, 0);
     lv_label_set_text(t, title);
@@ -1666,7 +1662,6 @@ void open_browser()
         if (!s_cont) return;
         if (lv_obj_t* p = lv_obj_get_parent(s_cont)) lv_obj_remove_flag(p, LV_OBJ_FLAG_HIDDEN);
         if (s_timer) lv_timer_resume(s_timer);
-        lv_indev_set_group(encoder(), s_group);
     }, LV_EVENT_DELETE, nullptr);
 }
 
@@ -2000,13 +1995,8 @@ void destroy_cb(lv_event_t*)
     g_padEditorRecArm.store(false, std::memory_order_relaxed);
     s_trimPending = false;
 
-    /* Before the groups go, or the indev reads freed memory. Guarded: this is
-     * also reached from the app's own teardown, which deletes the panel's
-     * group first. */
-    lv_indev_restore_group(encoder(), s_priorGroup);
-    s_priorGroup = nullptr;
-    if (s_overlayGroup) { lv_group_delete(s_overlayGroup); s_overlayGroup = nullptr; }
-    if (s_group) { lv_group_delete(s_group); s_group = nullptr; }
+    crosspad_gui::nav_group_close(s_overlayGroup);
+    crosspad_gui::nav_group_close(s_group);
 
     s_cont = s_wave = s_info = s_padBtn = s_fileBtn = s_revBtn = s_copyBtn = nullptr;
     s_busy = s_busyText = s_busyBar = nullptr;
@@ -2071,10 +2061,7 @@ lv_obj_t* pad_editor_create(lv_obj_t* parent, crosspad_gui::ILvglApp* app)
     crosspad::getPadManager().setActivePadLogic("Pad editor");
     if (auto* status = crosspad::getPlatformServices().status) status->isSamplerPlaying = false;
 
-    s_group = lv_group_create();
-    lv_group_set_wrap(s_group, true);
-    s_priorGroup = lv_indev_get_group(encoder());
-    lv_indev_set_group(encoder(), s_group);
+    s_group = crosspad_gui::nav_group_open();
 
     s_cont = lv_obj_create(parent);
     lv_obj_set_size(s_cont, CP_S(cp_unscale(lv_obj_get_content_width(parent))), CP_S(cp_unscale(lv_obj_get_content_height(parent))));
