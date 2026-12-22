@@ -51,6 +51,11 @@ using WaveformFileProvider = WaveformStatus (*)(const char* path, int16_t* outDa
 /// @param userData Opaque pointer forwarded to fn on each call.
 void waveform_view_set_file_provider(WaveformFileProvider fn, void* userData);
 
+/// True where the view draws the file itself at the display's own pixels (UI
+/// scale above 1 and the platform's getWaveformColumns()): its canvas is then
+/// as large as the view, which a caller may size.
+bool waveform_view_fine();
+
 /// Create a waveform view widget inside @p parent.
 /// The view is WAVEFORM_CANVAS_WIDTH × WAVEFORM_CANVAS_HEIGHT pixels and
 /// contains (by child index):

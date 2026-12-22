@@ -38,6 +38,8 @@
 #include <crosspad-gui/components/status_bar.h>
 #include <lvgl.h>
 
+#include <memory>
+
 #include <crosspad-sampler/port/SamplerRtos.hpp>
 
 #if defined(ARDUINO)
@@ -75,6 +77,7 @@ int lowest_pad(uint16_t mask) {
 }  // namespace
 
 static volatile bool s_loading = false;
+static bool s_discard = false;     // LVGL thread: asked for while one was loading
 
 static constexpr size_t LOAD_TASK_STACK = 8096;
 
@@ -277,6 +280,8 @@ static void progress_poll_timer_cb(lv_timer_t* timer) {
     if (crosspad::getKitManager()) {
         crosspad::getKitManager()->releaseRetiredKit();
     }
+
+    if (s_discard) kit_load_task_discard_edits();
 
     // Last: whatever was asked for while this one was busy. This is the LVGL
     // thread and s_loading is clear, so the request is accepted.
@@ -552,6 +557,17 @@ bool kit_load_task_is_worker() {
 #else
     return s_worker.isCurrent();
 #endif
+}
+
+void kit_load_task_discard_edits() {
+    s_discard = s_loading;             // the worker reads the pads
+    if (s_discard) return;
+    auto* km = crosspad::getKitManager();
+    crosspad::KitInfo* kit = km ? km->getCurrentKit() : nullptr;
+    auto card = std::make_unique<crosspad::KitInfo>();   // not loadKit(): it reads a kit only once
+    if (!kit || !km->readKitCopy(kit->path, *card)) return;
+    crosspad::getPadManager().withPadsHeld([&] { *kit = std::move(*card); });
+    kit_load_task_start(false);
 }
 
 bool kit_load_task_is_loading() {

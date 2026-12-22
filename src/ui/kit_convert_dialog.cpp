@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "crosspad-sampler/ui/kit_convert_dialog.hpp"
+#include "crosspad-gui/design/cp_scale.h"
+#include "crosspad-gui/components/nav_group.h"
 #include "crosspad-sampler/logic/kit_convert_task.hpp"
 #include "crosspad-sampler/logic/kit_load_task.hpp"
 #include "crosspad-sampler/SamplerPlatformCallbacks.hpp"
@@ -58,9 +60,7 @@ void progress_close() {
     if (!s_prog.overlay) return;
     crosspad_gui::ui_back_remove(s_prog.backToken);
     if (s_prog.timer) lv_timer_delete(s_prog.timer);
-    lv_indev_t* nav = crosspad_gui::getGuiPlatform().getNavigationEncoder();
-    if (nav && s_panelGroup) lv_indev_restore_group(nav, s_panelGroup);
-    if (s_prog.group) lv_group_delete(s_prog.group);
+    crosspad_gui::nav_group_close(s_prog.group);
     lv_obj_delete_async(s_prog.overlay);
     s_prog = ProgressDialog();
 }
@@ -127,7 +127,7 @@ void progress_open() {
     /* The bar between the text and the button. */
     lv_obj_t* card = lv_obj_get_parent(row);
     s_prog.bar = lv_bar_create(card);
-    lv_obj_set_size(s_prog.bar, LV_PCT(100), 8);
+    lv_obj_set_size(s_prog.bar, LV_PCT(100), CP_S(8));
     lv_bar_set_range(s_prog.bar, 0, 100);
     lv_obj_set_style_bg_color(s_prog.bar, lv_color_make(45, 45, 45), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_prog.bar, LV_OPA_COVER, LV_PART_MAIN);
@@ -138,9 +138,8 @@ void progress_open() {
     lv_obj_t* stop = ui_modal_button(row, "Stop", UI_MODAL_BUTTON_NORMAL);
     lv_obj_add_event_cb(stop, [](lv_event_t*) { progress_stop(); }, LV_EVENT_CLICKED, nullptr);
 
-    s_prog.group = lv_group_create();
+    s_prog.group = crosspad_gui::nav_group_open();
     lv_group_add_obj(s_prog.group, stop);
-    if (lv_indev_t* nav = crosspad_gui::getGuiPlatform().getNavigationEncoder()) lv_indev_set_group(nav, s_prog.group);
     s_prog.backToken = crosspad_gui::ui_back_push(progress_back, nullptr);
     s_prog.timer = lv_timer_create(progress_update, kProgressMs, nullptr);
     progress_update(nullptr);
@@ -151,10 +150,7 @@ void offer_choice(int index, void*) {
     char from[12], line[96];
     if (index == 0) {
         if (kit_convert_start(s_offerKit)) {
-            /* Not from inside the dialog's callback: it gives the encoder back
-             * to the panel after this returns, which would take it from the
-             * progress dialog. */
-            lv_async_call([](void*) { progress_open(); }, nullptr);
+            progress_open();
         } else {
             ui_toast_show("Cannot convert now - try again", 2500, UI_TOAST_WARNING);
         }
@@ -211,8 +207,7 @@ void kit_convert_dialog_tick(lv_group_t* panelGroup) {
     if (s_prog.overlay) return;
     // Only over the panel itself: the pad editor, a dialog or the kit
     // selector on top have the encoder, and would lose it to this.
-    lv_indev_t* nav = crosspad_gui::getGuiPlatform().getNavigationEncoder();
-    if (!panelGroup || (nav && lv_indev_get_group(nav) != panelGroup)) return;
+    if (!panelGroup || crosspad_gui::nav_group() != panelGroup) return;
 
     const KitConvertStatus st = kit_convert_status();
     if (st.busy && st.job == KitConvertJob::Convert &&

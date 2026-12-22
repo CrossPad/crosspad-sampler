@@ -36,6 +36,9 @@ struct KitGateHost {
     bool (*kitScanDone)() = nullptr;
     /// False when no card is mounted. Null: a card is always there.
     bool (*cardPresent)() = nullptr;
+    /// True where the kit is loaded in another CrossPad, which this one only
+    /// shows: an app that needs one opens. Null: never.
+    bool (*kitElsewhere)() = nullptr;
     /// One line of the platform log, e.g. "kit gate: scanning". Null: silent.
     void (*log)(const char* line) = nullptr;
     /// Icon path of the selector overlay.

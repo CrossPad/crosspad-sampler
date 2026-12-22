@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "crosspad-sampler/waveform/waveform_draw.hpp"
+#include "crosspad-gui/design/cp_scale.h"
 #include "crosspad-sampler/waveform/waveform_cache.hpp"
 #include "crosspad-sampler/waveform/waveform_loader.hpp"
 #include "crosspad-sampler/waveform/waveform_cache_ui.hpp"
@@ -220,8 +221,8 @@ void waveform_update_display(lv_obj_t* canvas, const char* filename) {
 void waveform_draw_empty(lv_obj_t* canvas) {
     if (!canvas) return;
 
-    int32_t width  = lv_obj_get_width(canvas);
-    int32_t height = lv_obj_get_height(canvas);
+    int32_t width  = cp_unscale(lv_obj_get_width(canvas));
+    int32_t height = cp_unscale(lv_obj_get_height(canvas));
 
     lv_canvas_fill_bg(canvas, lv_color_hex3(0x222), LV_OPA_COVER);
 
@@ -260,7 +261,7 @@ lv_obj_t* waveform_create_display(lv_obj_t* parent, const char* filename) {
                                         LV_COLOR_FORMAT_RGB565, 0);
     if (!drawBuf) {
         lv_obj_t* box = lv_obj_create(parent);
-        lv_obj_set_size(box, WAVEFORM_CANVAS_WIDTH, WAVEFORM_CANVAS_HEIGHT);
+        lv_obj_set_size(box, CP_S(WAVEFORM_CANVAS_WIDTH), CP_S(WAVEFORM_CANVAS_HEIGHT));
         lv_obj_t* lbl = lv_label_create(box);
         lv_label_set_text(lbl, "No RAM for waveform");
         return nullptr;
@@ -269,7 +270,7 @@ lv_obj_t* waveform_create_display(lv_obj_t* parent, const char* filename) {
     lv_obj_t* canvas = lv_canvas_create(parent);
     lv_canvas_set_draw_buf(canvas, drawBuf);
     lv_canvas_fill_bg(canvas, lv_color_hex3(0x222), LV_OPA_COVER);
-    lv_obj_set_size(canvas, WAVEFORM_CANVAS_WIDTH, WAVEFORM_CANVAS_HEIGHT);
+    lv_obj_set_size(canvas, CP_S(WAVEFORM_CANVAS_WIDTH), CP_S(WAVEFORM_CANVAS_HEIGHT));
 
     sampler_styles_init();
     lv_obj_add_style(canvas, &styleWaveformBox, 0);

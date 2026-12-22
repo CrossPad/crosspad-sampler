@@ -40,6 +40,8 @@
  */
 
 #include <lvgl.h>
+#include "crosspad-gui/design/cp_scale.h"
+#include "crosspad-gui/components/nav_group.h"
 #include "crosspad-sampler/SamplerPlatformCallbacks.hpp"
 #include "crosspad-sampler/SamplerConfig.hpp"
 #include "crosspad-sampler/ui/pad_editor.hpp"
@@ -49,6 +51,7 @@
 #include "crosspad-gui/components/encoder_accel.h"
 #include "crosspad-gui/widgets/gui_helpers.h"
 #include "crosspad-gui/components/touch_gesture.h"
+#include "crosspad-gui/components/wave_shape.h"
 
 #include <crosspad/led/ColorList.hpp>
 #include <crosspad/led/HtmlColor.hpp>
@@ -168,7 +171,6 @@ lv_obj_t* s_delBtn = nullptr;
 lv_obj_t* s_overlay = nullptr;
 lv_timer_t* s_timer = nullptr;
 lv_group_t* s_group = nullptr;
-lv_group_t* s_priorGroup = nullptr;       // restored on destroy
 lv_group_t* s_overlayGroup = nullptr;
 uint32_t s_backToken = 0;
 crosspad_gui::ILvglApp* s_app = nullptr;
@@ -180,6 +182,7 @@ uint32_t s_frames = 0;
 uint32_t s_rate = 48000;
 uint32_t s_start = 0, s_end = 0;          // what the pad plays
 crosspad::WaveOverview s_ov;              // the picture drawn
+crosspad_gui::WaveShape s_shape;          // and as a larger display draws it
 bool     s_ovPending = false;
 bool     s_viewWanted = false;            // a picture asked for while a job ran
 uint32_t s_wantA = 0, s_wantB = 0;
@@ -212,7 +215,6 @@ uint32_t s_synthAt = 0;
 lv_obj_t* s_synthBtns[16] = {};           // the synth window's values, by SynthField
 int      s_color = 0;                     // index into ColorList, the COLOR button's
 
-inline lv_indev_t* encoder() { return crosspad_gui::getGuiPlatform().getNavigationEncoder(); }
 inline crosspad::ISampleTools* tools() { return crosspad::getPlatformServices().sampleTools; }
 
 KitInfo* kit()
@@ -303,11 +305,21 @@ int color_index(uint32_t rgb)
 
 // ── the picture ────────────────────────────────────────────────────────────
 
+/// Columns to ask a picture for: kCols, or on a display finer than the
+/// CrossPad's one per pixel of the box it is drawn in.
+uint16_t view_cols()
+{
+    if (cp_ui_scale() <= 1.0f || !s_wave) return kCols;
+    lv_obj_update_layout(s_wave);
+    const int32_t w = lv_obj_get_content_width(s_wave);
+    return w > 0 ? (uint16_t)std::min<int32_t>(w, 4096) : kCols;
+}
+
 void request_view(uint32_t a, uint32_t b)
 {
     auto* st = tools();
     if (!st || s_file.empty()) return;
-    if (st->requestOverview(s_file, a, b, kCols)) {
+    if (st->requestOverview(s_file, a, b, view_cols())) {
         s_ovPending = true;
         s_viewWanted = false;
     } else {
@@ -401,7 +413,11 @@ void wave_draw_cb(lv_event_t* e)
     const int32_t xs = frame_x(s_start, box, rev), xe = frame_x(s_end, box, rev);
     if (xs != xe) fill(layer, std::min(xs, xe), box.y1, std::max(xs, xe), box.y2, kLoopBg);
     const size_t cols = s_ov.lo.size();
-    for (size_t c = 0; c < cols; ++c) {
+    if (cp_ui_scale() > 1.0f && s_ov.hi16.size() == cols && s_ov.lo16.size() == cols) {
+        s_shape.set(box, s_ov.lo16, s_ov.hi16, rev);
+        s_shape.draw(layer, box.x1, box.x2, kWaveOff);
+        if (s_end > a && s_start < s_ov.end) s_shape.draw(layer, std::min(xs, xe), std::max(xs, xe), kWave);
+    } else for (size_t c = 0; c < cols; ++c) {
         int32_t x = box.x1 + (int32_t)(c * w / cols);
         if (rev) x = box.x1 + box.x2 - x;
         const uint32_t f = a + (uint32_t)((uint64_t)c * len / cols);
@@ -1113,9 +1129,7 @@ void close_overlay()
 {
     if (!s_overlay) return;
     for (auto& b : s_synthBtns) b = nullptr;   // the synth window's, if it was that
-    lv_indev_set_group(encoder(), s_group);
-    lv_group_delete_deferred(s_overlayGroup);     // the click that closed it is still being read
-    s_overlayGroup = nullptr;
+    crosspad_gui::nav_group_close(s_overlayGroup);
     lv_obj_delete_async(s_overlay);
     s_overlay = nullptr;
 }
@@ -1128,11 +1142,10 @@ void open_overlay(const char* title)
     lv_obj_add_flag(s_overlay, LV_OBJ_FLAG_FLOATING);
     lv_obj_set_style_bg_color(s_overlay, kBg, 0);
     lv_obj_set_style_bg_opa(s_overlay, LV_OPA_COVER, 0);
-    lv_obj_set_style_pad_all(s_overlay, 6, 0);
-    lv_obj_set_style_pad_row(s_overlay, 3, 0);
+    lv_obj_set_style_pad_all(s_overlay, CP_S(6), 0);
+    lv_obj_set_style_pad_row(s_overlay, CP_S(3), 0);
     lv_obj_set_flex_flow(s_overlay, LV_FLEX_FLOW_COLUMN);
-    s_overlayGroup = lv_group_create();
-    lv_indev_set_group(encoder(), s_overlayGroup);
+    s_overlayGroup = crosspad_gui::nav_group_open();
     lv_obj_t* t = lv_label_create(s_overlay);
     lv_obj_set_style_text_color(t, kText, 0);
     lv_label_set_text(t, title);
@@ -1141,12 +1154,11 @@ void open_overlay(const char* title)
 lv_obj_t* overlay_item(const char* text, lv_event_cb_t cb, bool accent = false)
 {
     lv_obj_t* b = lv_button_create(s_overlay);
-    lv_obj_set_size(b, LV_PCT(100), 24);
-    lv_obj_set_style_radius(b, 6, 0);
+    lv_obj_set_size(b, LV_PCT(100), CP_S(24));
+    lv_obj_set_style_radius(b, CP_S(6), 0);
     lv_obj_set_style_shadow_width(b, 0, 0);
     lv_obj_set_style_bg_color(b, accent ? kAccent : kPanel, 0);
-    lv_obj_set_style_outline_color(b, kHead, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_width(b, 2, LV_STATE_FOCUS_KEY);
+    crosspad_gui::nav_focus_ring(b, kHead);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, nullptr);
     lv_obj_t* l = lv_label_create(b);
     lv_obj_set_style_text_color(l, accent ? kInk : kText, 0);
@@ -1649,7 +1661,6 @@ void open_browser()
         if (!s_cont) return;
         if (lv_obj_t* p = lv_obj_get_parent(s_cont)) lv_obj_remove_flag(p, LV_OBJ_FLAG_HIDDEN);
         if (s_timer) lv_timer_resume(s_timer);
-        lv_indev_set_group(encoder(), s_group);
     }, LV_EVENT_DELETE, nullptr);
 }
 
@@ -1854,9 +1865,9 @@ void tick_cb(lv_timer_t*)
 
 void style_button(lv_obj_t* b, int32_t w, int32_t h)
 {
-    lv_obj_set_size(b, w, h);
+    lv_obj_set_size(b, CP_S(w), CP_S(h));
     lv_obj_set_style_pad_all(b, 0, 0);
-    lv_obj_set_style_radius(b, 6, 0);
+    lv_obj_set_style_radius(b, CP_S(6), 0);
     lv_obj_set_style_shadow_width(b, 0, 0);
     lv_obj_set_style_bg_color(b, kPanel, 0);
     lv_obj_set_style_bg_color(b, kAccent, LV_STATE_EDITED);
@@ -1864,8 +1875,7 @@ void style_button(lv_obj_t* b, int32_t w, int32_t h)
      * label takes the colour from it -- dark on the accent while turned. */
     lv_obj_set_style_text_color(b, kText, 0);
     lv_obj_set_style_text_color(b, kInk, LV_STATE_EDITED);
-    lv_obj_set_style_outline_color(b, kHead, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_width(b, 2, LV_STATE_FOCUS_KEY);
+    crosspad_gui::nav_focus_ring(b, kHead);
 }
 
 lv_obj_t* add_label(lv_obj_t* b, const char* text)
@@ -1921,10 +1931,10 @@ lv_obj_t* make_row(lv_obj_t* parent, int32_t h)
 {
     lv_obj_t* r = lv_obj_create(parent);
     lv_obj_remove_style_all(r);
-    lv_obj_set_size(r, LV_PCT(100), h);
+    lv_obj_set_size(r, LV_PCT(100), CP_S(h));
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(r, 3, 0);
+    lv_obj_set_style_pad_column(r, CP_S(3), 0);
     lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
     return r;
 }
@@ -1983,13 +1993,8 @@ void destroy_cb(lv_event_t*)
     g_padEditorRecArm.store(false, std::memory_order_relaxed);
     s_trimPending = false;
 
-    /* Before the groups go, or the indev reads freed memory. Guarded: this is
-     * also reached from the app's own teardown, which deletes the panel's
-     * group first. */
-    lv_indev_restore_group(encoder(), s_priorGroup);
-    s_priorGroup = nullptr;
-    if (s_overlayGroup) { lv_group_delete(s_overlayGroup); s_overlayGroup = nullptr; }
-    if (s_group) { lv_group_delete(s_group); s_group = nullptr; }
+    crosspad_gui::nav_group_close(s_overlayGroup);
+    crosspad_gui::nav_group_close(s_group);
 
     s_cont = s_wave = s_info = s_padBtn = s_fileBtn = s_revBtn = s_copyBtn = nullptr;
     s_busy = s_busyText = s_busyBar = nullptr;
@@ -2054,20 +2059,17 @@ lv_obj_t* pad_editor_create(lv_obj_t* parent, crosspad_gui::ILvglApp* app)
     crosspad::getPadManager().setActivePadLogic("Pad editor");
     if (auto* status = crosspad::getPlatformServices().status) status->isSamplerPlaying = false;
 
-    s_group = lv_group_create();
-    lv_group_set_wrap(s_group, true);
-    s_priorGroup = lv_indev_get_group(encoder());
-    lv_indev_set_group(encoder(), s_group);
+    s_group = crosspad_gui::nav_group_open();
 
     s_cont = lv_obj_create(parent);
-    lv_obj_set_size(s_cont, lv_obj_get_content_width(parent), lv_obj_get_content_height(parent));
+    lv_obj_set_size(s_cont, CP_S(cp_unscale(lv_obj_get_content_width(parent))), CP_S(cp_unscale(lv_obj_get_content_height(parent))));
     lv_obj_center(s_cont);
     lv_obj_set_style_bg_color(s_cont, kBg, 0);
     lv_obj_set_style_bg_opa(s_cont, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(s_cont, 0, 0);
     lv_obj_set_style_radius(s_cont, 0, 0);
-    lv_obj_set_style_pad_all(s_cont, 5, 0);
-    lv_obj_set_style_pad_row(s_cont, 4, 0);
+    lv_obj_set_style_pad_all(s_cont, CP_S(5), 0);
+    lv_obj_set_style_pad_row(s_cont, CP_S(4), 0);
     lv_obj_set_flex_flow(s_cont, LV_FLEX_FLOW_COLUMN);
     lv_obj_remove_flag(s_cont, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(s_cont, destroy_cb, LV_EVENT_DELETE, nullptr);
@@ -2103,7 +2105,7 @@ lv_obj_t* pad_editor_create(lv_obj_t* parent, crosspad_gui::ILvglApp* app)
     /* Not in the encoder's group: a finger on it leaves the marker being
      * turned where it is. */
     s_fastBtn = lv_button_create(s_cont);
-    style_button(s_fastBtn, LV_PCT(100), 22 * 2 + lv_obj_get_style_pad_row(s_cont, LV_PART_MAIN));
+    style_button(s_fastBtn, LV_PCT(100), 22 * 2 + cp_unscale(lv_obj_get_style_pad_row(s_cont, LV_PART_MAIN)));
     lv_obj_set_style_bg_color(s_fastBtn, kAccent, LV_STATE_PRESSED);
     lv_obj_set_style_text_color(s_fastBtn, kInk, LV_STATE_PRESSED);
     add_label(s_fastBtn, LV_SYMBOL_RIGHT LV_SYMBOL_RIGHT "  FAST x10 -- hold");
@@ -2117,8 +2119,8 @@ lv_obj_t* pad_editor_create(lv_obj_t* parent, crosspad_gui::ILvglApp* app)
     lv_obj_set_flex_grow(s_wave, 1);
     lv_obj_set_style_bg_color(s_wave, kPanel, 0);
     lv_obj_set_style_bg_opa(s_wave, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(s_wave, 6, 0);
-    lv_obj_set_style_pad_all(s_wave, 3, 0);
+    lv_obj_set_style_radius(s_wave, CP_S(6), 0);
+    lv_obj_set_style_pad_all(s_wave, CP_S(3), 0);
     lv_obj_remove_flag(s_wave, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(s_wave, wave_draw_cb, LV_EVENT_DRAW_MAIN_END, nullptr);
     lv_obj_add_event_cb(s_wave, wave_drag_cb, LV_EVENT_PRESSED, nullptr);
@@ -2132,13 +2134,13 @@ lv_obj_t* pad_editor_create(lv_obj_t* parent, crosspad_gui::ILvglApp* app)
     s_meter = lv_obj_create(s_wave);
     lv_obj_remove_style_all(s_meter);
     lv_obj_set_size(s_meter, LV_PCT(70), LV_SIZE_CONTENT);
-    lv_obj_align(s_meter, LV_ALIGN_BOTTOM_MID, 0, -2);
+    lv_obj_align(s_meter, LV_ALIGN_BOTTOM_MID, 0, CP_S(-2));
     lv_obj_set_style_bg_color(s_meter, kBg, 0);
     lv_obj_set_style_bg_opa(s_meter, LV_OPA_90, 0);
-    lv_obj_set_style_radius(s_meter, 4, 0);
-    lv_obj_set_style_pad_hor(s_meter, 6, 0);
-    lv_obj_set_style_pad_ver(s_meter, 3, 0);
-    lv_obj_set_style_pad_row(s_meter, 2, 0);
+    lv_obj_set_style_radius(s_meter, CP_S(4), 0);
+    lv_obj_set_style_pad_hor(s_meter, CP_S(6), 0);
+    lv_obj_set_style_pad_ver(s_meter, CP_S(3), 0);
+    lv_obj_set_style_pad_row(s_meter, CP_S(2), 0);
     lv_obj_set_flex_flow(s_meter, LV_FLEX_FLOW_COLUMN);
     lv_obj_remove_flag(s_meter, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_remove_flag(s_meter, LV_OBJ_FLAG_CLICKABLE);
@@ -2149,10 +2151,10 @@ lv_obj_t* pad_editor_create(lv_obj_t* parent, crosspad_gui::ILvglApp* app)
     lv_label_set_text(s_meterText, LV_SYMBOL_AUDIO " 0:00.0");
     for (int i = 0; i < 2; ++i) {
         lv_obj_t* b = lv_bar_create(s_meter);
-        lv_obj_set_size(b, LV_PCT(100), 4);
+        lv_obj_set_size(b, LV_PCT(100), CP_S(4));
         lv_bar_set_range(b, 0, 100);
-        lv_obj_set_style_radius(b, 2, 0);
-        lv_obj_set_style_radius(b, 2, LV_PART_INDICATOR);
+        lv_obj_set_style_radius(b, CP_S(2), 0);
+        lv_obj_set_style_radius(b, CP_S(2), LV_PART_INDICATOR);
         lv_obj_set_style_bg_color(b, kPanel, 0);
         lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_color(b, kAccent, LV_PART_INDICATOR);
@@ -2163,15 +2165,15 @@ lv_obj_t* pad_editor_create(lv_obj_t* parent, crosspad_gui::ILvglApp* app)
     s_busy = lv_obj_create(s_wave);
     lv_obj_remove_style_all(s_busy);
     lv_obj_set_size(s_busy, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_align(s_busy, LV_ALIGN_TOP_MID, 0, 2);
+    lv_obj_align(s_busy, LV_ALIGN_TOP_MID, 0, CP_S(2));
     lv_obj_set_style_bg_color(s_busy, kBg, 0);
     lv_obj_set_style_bg_opa(s_busy, LV_OPA_90, 0);
-    lv_obj_set_style_radius(s_busy, 4, 0);
+    lv_obj_set_style_radius(s_busy, CP_S(4), 0);
     lv_obj_set_style_border_color(s_busy, kAccent, 0);
-    lv_obj_set_style_border_width(s_busy, 1, 0);
-    lv_obj_set_style_pad_hor(s_busy, 6, 0);
-    lv_obj_set_style_pad_ver(s_busy, 3, 0);
-    lv_obj_set_style_pad_row(s_busy, 2, 0);
+    lv_obj_set_style_border_width(s_busy, CP_S(1), 0);
+    lv_obj_set_style_pad_hor(s_busy, CP_S(6), 0);
+    lv_obj_set_style_pad_ver(s_busy, CP_S(3), 0);
+    lv_obj_set_style_pad_row(s_busy, CP_S(2), 0);
     lv_obj_set_flex_flow(s_busy, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(s_busy, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(s_busy, LV_OBJ_FLAG_SCROLLABLE);
@@ -2181,13 +2183,13 @@ lv_obj_t* pad_editor_create(lv_obj_t* parent, crosspad_gui::ILvglApp* app)
     lv_obj_set_style_text_color(s_busyText, kAccent, 0);
     lv_label_set_text(s_busyText, "");
     s_busyBar = lv_bar_create(s_busy);
-    lv_obj_set_size(s_busyBar, LV_PCT(100), 3);
+    lv_obj_set_size(s_busyBar, LV_PCT(100), CP_S(3));
     lv_bar_set_range(s_busyBar, 0, 100);
     lv_obj_set_style_bg_color(s_busyBar, kWaveOff, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_busyBar, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_bg_color(s_busyBar, kAccent, LV_PART_INDICATOR);
-    lv_obj_set_style_radius(s_busyBar, 2, LV_PART_MAIN);
-    lv_obj_set_style_radius(s_busyBar, 2, LV_PART_INDICATOR);
+    lv_obj_set_style_radius(s_busyBar, CP_S(2), LV_PART_MAIN);
+    lv_obj_set_style_radius(s_busyBar, CP_S(2), LV_PART_INDICATOR);
     lv_obj_set_style_anim_duration(s_busyBar, 0, 0);
     lv_obj_add_flag(s_busy, LV_OBJ_FLAG_HIDDEN);
 
@@ -2195,7 +2197,7 @@ lv_obj_t* pad_editor_create(lv_obj_t* parent, crosspad_gui::ILvglApp* app)
     lv_obj_set_style_text_font(s_info, &lv_font_montserrat_10, 0);
     lv_obj_set_style_text_color(s_info, kDim, 0);
     lv_label_set_long_mode(s_info, LV_LABEL_LONG_DOT);
-    lv_obj_set_size(s_info, LV_PCT(100), 12);     // one line: a long one ends in dots, the picture keeps its height
+    lv_obj_set_size(s_info, LV_PCT(100), CP_S(12));     // one line: a long one ends in dots, the picture keeps its height
     lv_label_set_text(s_info, "");
 
     // -- the trim --

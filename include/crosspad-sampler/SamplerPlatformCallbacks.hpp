@@ -222,6 +222,10 @@ struct AudioFileInfo {
     uint8_t  bitDepth    = 0;
 };
 
+/// getWaveformColumns()'s answer: the columns are written, are being read
+/// (ask again), or there is nothing to read.
+enum class WaveColumnsStatus : uint8_t { Ok, Pending, Failed };
+
 struct SamplerWaveformCallbacks {
     /// Get metadata for an audio file (sample count, rate, channels, etc.).
     bool (*getFileInfo)(const char* path, AudioFileInfo* outInfo)                     = nullptr;
@@ -242,6 +246,15 @@ struct SamplerWaveformCallbacks {
 
     /// Free memory allocated by allocWaveformMem.
     void  (*freeWaveformMem)(void* ptr)                                              = nullptr;
+
+    /// The picture for a display finer than the cache (UI scale above 1):
+    /// the lowest and highest sample of each of @p cols equal parts of the
+    /// frames [startSample, endSample), @p endSample 0 the file's end. Read
+    /// from the file, so it must not block: a long one answers Pending.
+    /// Null: the view draws the cache's values.
+    WaveColumnsStatus (*getWaveformColumns)(const char* path, uint32_t startSample,
+                                            uint32_t endSample, uint32_t cols,
+                                            int16_t* lo, int16_t* hi)                 = nullptr;
 };
 
 // ---------------------------------------------------------------------------

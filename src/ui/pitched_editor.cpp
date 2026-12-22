@@ -6,6 +6,8 @@
 // instrument's zones and envelope on the other.
 
 #include <lvgl.h>
+#include "crosspad-gui/design/cp_scale.h"
+#include "crosspad-gui/components/nav_group.h"
 
 #include "crosspad-sampler/SamplerConfig.hpp"
 #include "crosspad-sampler/SamplerPlatformCallbacks.hpp"
@@ -40,9 +42,6 @@ namespace {
 
 // ── Shared accessors ────────────────────────────────────────────────────
 
-lv_indev_t* getEncoder() {
-    return crosspad_gui::getGuiPlatform().getNavigationEncoder();
-}
 
 KitInfo* currentKit() {
     auto* mgr = crosspad::getKitManager();
@@ -94,7 +93,6 @@ const char* baseName(const std::string& path) {
 
 lv_obj_t*   s_cont      = nullptr;
 lv_group_t* s_group     = nullptr;
-lv_group_t* s_priorGroup = nullptr;
 lv_timer_t* s_timer     = nullptr;
 uint32_t    s_backToken = 0;
 
@@ -297,7 +295,7 @@ void refreshZoneList() {
         lv_obj_t* item = lv_list_add_button(s_zoneList, nullptr, row);
         lv_obj_add_style(item, &styleFileExplorerEntry, 0);
         lv_obj_set_style_text_font(item, &lv_font_montserrat_10, 0);
-        lv_obj_set_style_pad_ver(item, 2, 0);
+        lv_obj_set_style_pad_ver(item, CP_S(2), 0);
         lv_obj_set_style_bg_color(item, lv_color_hex(i == s_zoneSel ? 0x2255AA : 0x111111), 0);
         lv_obj_set_style_bg_opa(item, LV_OPA_COVER, 0);
         lv_obj_set_style_text_color(item, lv_color_white(), 0);
@@ -308,7 +306,7 @@ void refreshZoneList() {
         lv_obj_t* add = lv_list_add_button(s_zoneList, LV_SYMBOL_PLUS, "add zone");
         lv_obj_add_style(add, &styleFileExplorerEntry, 0);
         lv_obj_set_style_text_font(add, &lv_font_montserrat_10, 0);
-        lv_obj_set_style_pad_ver(add, 2, 0);
+        lv_obj_set_style_pad_ver(add, CP_S(2), 0);
         lv_obj_set_style_bg_color(add, lv_color_hex(s_zoneSel == zoneCount ? 0x2255AA : 0x111111), 0);
         lv_obj_set_style_bg_opa(add, LV_OPA_COVER, 0);
         lv_obj_set_style_text_color(add, lv_color_white(), 0);
@@ -492,16 +490,11 @@ void unsavedModalCb(bool save, void*) {
     if (save) {
         saveKitNow();
     } else {
-        // Discard: the card still holds the last saved kit, so re-reading it
-        // undoes the edits, and the bank has to be rebuilt from what came back.
-        auto* mgr = crosspad::getKitManager();
-        KitInfo* kit = currentKit();
-        if (mgr && kit) {
-            mgr->loadKit(*kit);
+        if (KitInfo* kit = currentKit()) {
             kit->instrument.dirty = false;
-            for (int i = 0; i < KIT_PADS; ++i) kit->pads[i].dirtyModified = false;
-            rebuildBank();
+            for (auto& pad : kit->pads) pad.dirtyModified = false;
         }
+        kit_load_task_discard_edits();
     }
     closeNow();
 }
@@ -542,7 +535,6 @@ std::string zonePathFor(const KitInfo& kit, const std::string& picked) {
 void browseLoadCb(lv_event_t* e) {
     lv_obj_t* btn = (lv_obj_t*)lv_event_get_target(e);
     lv_obj_delete_async(lv_obj_get_parent(btn));
-    lv_indev_set_group(getEncoder(), s_group);
 
     crosspad_gui::FileItem picked = GetCurrentFile();
     if (picked.path.empty() || picked.isFolder) return;
@@ -618,7 +610,7 @@ void updateCb(lv_timer_t*) {
 lv_obj_t* makeFooterButton(lv_obj_t* parent, const char* text, lv_align_t align, int dx,
                            lv_event_cb_t cb) {
     lv_obj_t* btn = lv_button_create(parent);
-    lv_obj_align(btn, align, dx, -8);
+    lv_obj_align(btn, align, CP_S(dx), CP_S(-8));
     lv_obj_add_style(btn, &styleButton, 0);
     lv_obj_add_style(btn, &styleButtonPressed, LV_STATE_PRESSED);
     lv_obj_add_style(btn, &styleButtonInactive, LV_STATE_DISABLED);
@@ -637,16 +629,16 @@ lv_obj_t* makeRow(lv_obj_t* panel, lv_obj_t* prev, const char* text, int32_t min
     lv_obj_t* label = lv_label_create(panel);
     lv_obj_set_style_text_font(label, &lv_font_montserrat_14, 0);
     lv_label_set_text(label, text);
-    if (prev) lv_obj_align_to(label, prev, LV_ALIGN_OUT_BOTTOM_LEFT, 0, 4);
-    else      lv_obj_align(label, LV_ALIGN_TOP_LEFT, 2, 2);
+    if (prev) lv_obj_align_to(label, prev, LV_ALIGN_OUT_BOTTOM_LEFT, 0, CP_S(4));
+    else      lv_obj_align(label, LV_ALIGN_TOP_LEFT, CP_S(2), CP_S(2));
 
     lv_obj_t* spin = lv_CreateStandardSpinbox(panel, min, max, min, cb, s_group, nullptr,
                                               &lv_font_montserrat_14);
     if (min < 0) {
         const uint8_t digits = CalcDigits(LV_MAX(LV_ABS(min), LV_ABS(max)));
-        lv_obj_set_width(spin, 5 + (8 * digits) + 8);
+        lv_obj_set_width(spin, CP_S(5 + (8 * digits) + 8));
     }
-    lv_obj_align_to(spin, label, LV_ALIGN_OUT_RIGHT_MID, 2, 0);
+    lv_obj_align_to(spin, label, LV_ALIGN_OUT_RIGHT_MID, CP_S(2), 0);
     if (outLabel) *outLabel = label;
     return spin;
 }
@@ -664,15 +656,12 @@ lv_obj_t* pitched_editor_create(lv_obj_t* parent) {
     sampler_panel_set_covered(true);
 
     s_cont = lv_obj_create(parent);
-    lv_obj_set_size(s_cont, lv_obj_get_content_width(parent), lv_obj_get_content_height(parent));
+    lv_obj_set_size(s_cont, CP_S(cp_unscale(lv_obj_get_content_width(parent))), CP_S(cp_unscale(lv_obj_get_content_height(parent))));
     lv_obj_center(s_cont);
     lv_obj_add_style(s_cont, &styleAppContainer, 0);
     lv_obj_remove_flag(s_cont, LV_OBJ_FLAG_SCROLLABLE);
 
-    s_group = lv_group_create();
-    lv_group_set_wrap(s_group, true);
-    s_priorGroup = lv_indev_get_group(getEncoder());
-    lv_indev_set_group(getEncoder(), s_group);
+    s_group = crosspad_gui::nav_group_open();
 
     // Creating a spinbox fires its own VALUE_CHANGED, and the widget a handler
     // reaches may not exist yet -- the build is a sync like any other.
@@ -684,8 +673,8 @@ lv_obj_t* pitched_editor_create(lv_obj_t* parent) {
     s_wavePath[0] = '\0';
 
     lv_obj_update_layout(parent);
-    const int contW = lv_obj_get_content_width(s_cont);
-    const int contH = lv_obj_get_content_height(s_cont);
+    const int contW = cp_unscale(lv_obj_get_content_width(s_cont));
+    const int contH = cp_unscale(lv_obj_get_content_height(s_cont));
     const int panelW = (contW / 2) - 12;
     const int tabTop = 24;
     const int footer = 50;   // clears the Close/Save/Browse band
@@ -700,8 +689,8 @@ lv_obj_t* pitched_editor_create(lv_obj_t* parent) {
     // ── Tabs ────────────────────────────────────────────────────────────
     auto makeTab = [&](const char* text, int dx, lv_event_cb_t cb) {
         lv_obj_t* btn = lv_button_create(s_cont);
-        lv_obj_set_size(btn, (panelW / 2) - 2, 20);
-        lv_obj_align(btn, LV_ALIGN_TOP_LEFT, dx, 0);
+        lv_obj_set_size(btn, CP_S((panelW / 2) - 2), CP_S(20));
+        lv_obj_align(btn, LV_ALIGN_TOP_LEFT, CP_S(dx), 0);
         lv_obj_add_style(btn, &styleButton, 0);
         lv_obj_add_style(btn, &styleButtonPressed, LV_STATE_PRESSED);
         lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, nullptr);
@@ -717,28 +706,28 @@ lv_obj_t* pitched_editor_create(lv_obj_t* parent) {
 
     // ── Right column: zone list over the waveform ───────────────────────
     s_waveform = waveform_view_create(s_cont);
-    lv_obj_align(s_waveform, LV_ALIGN_BOTTOM_RIGHT, -4, -footer);
+    lv_obj_align(s_waveform, LV_ALIGN_BOTTOM_RIGHT, CP_S(-4), CP_S(-footer));
 
     s_zoneList = lv_list_create(s_cont);
     lv_obj_add_style(s_zoneList, &styleFileExplorerList, 0);
     lv_obj_add_style(s_zoneList, &styleFileExplorerScrollbar, LV_PART_SCROLLBAR);
-    lv_obj_set_width(s_zoneList, WAVEFORM_CANVAS_WIDTH);
-    lv_obj_set_style_max_height(s_zoneList, contH - footer - WAVEFORM_CANVAS_HEIGHT - 8, 0);
-    lv_obj_set_style_pad_all(s_zoneList, 1, 0);
+    lv_obj_set_width(s_zoneList, CP_S(WAVEFORM_CANVAS_WIDTH));
+    lv_obj_set_style_max_height(s_zoneList, CP_S(contH - footer - WAVEFORM_CANVAS_HEIGHT - 8), 0);
+    lv_obj_set_style_pad_all(s_zoneList, CP_S(1), 0);
     // The file-explorer list is theme green, which next to the editor's dark
     // panel reads as the loudest thing on screen; the rows are the content.
     lv_obj_set_style_bg_color(s_zoneList, lv_color_hex(0x111111), 0);
     lv_obj_set_style_border_color(s_zoneList, lv_color_hex(0x444444), 0);
-    lv_obj_set_style_border_width(s_zoneList, 1, 0);
-    lv_obj_align_to(s_zoneList, s_waveform, LV_ALIGN_OUT_TOP_MID, 0, -4);
+    lv_obj_set_style_border_width(s_zoneList, CP_S(1), 0);
+    lv_obj_align_to(s_zoneList, s_waveform, LV_ALIGN_OUT_TOP_MID, 0, CP_S(-4));
 
     // ── Pad tab ─────────────────────────────────────────────────────────
     s_padPanel = lv_obj_create(s_cont);
     lv_obj_add_style(s_padPanel, &styleAppContainer, 0);
     lv_obj_set_style_bg_opa(s_padPanel, LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_all(s_padPanel, 0, 0);
-    lv_obj_set_size(s_padPanel, panelW, contH - tabTop - footer);
-    lv_obj_align(s_padPanel, LV_ALIGN_TOP_LEFT, 4, tabTop);
+    lv_obj_set_size(s_padPanel, CP_S(panelW), CP_S(contH - tabTop - footer));
+    lv_obj_align(s_padPanel, LV_ALIGN_TOP_LEFT, CP_S(4), CP_S(tabTop));
     lv_obj_set_scroll_dir(s_padPanel, LV_DIR_VER);
 
     lv_obj_t* noteRowLabel = nullptr;
@@ -764,7 +753,7 @@ lv_obj_t* pitched_editor_create(lv_obj_t* parent) {
     lv_obj_set_style_text_font(s_noteLabel, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(s_noteLabel, lv_color_hex(0x22CCFF), 0);
     lv_label_set_text(s_noteLabel, "-");
-    lv_obj_align_to(s_noteLabel, s_noteSpin, LV_ALIGN_OUT_RIGHT_MID, 6, 0);
+    lv_obj_align_to(s_noteLabel, s_noteSpin, LV_ALIGN_OUT_RIGHT_MID, CP_S(6), 0);
 
     lv_obj_t* volRowLabel = nullptr;
     s_volSpin = makeRow(s_padPanel, noteRowLabel, "Volume:", 0, 100, [](lv_event_t* e) {
@@ -793,17 +782,17 @@ lv_obj_t* pitched_editor_create(lv_obj_t* parent) {
     s_zoneInfo = lv_label_create(s_padPanel);
     lv_obj_set_style_text_font(s_zoneInfo, &lv_font_montserrat_10, 0);
     lv_label_set_long_mode(s_zoneInfo, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(s_zoneInfo, panelW - 4);
+    lv_obj_set_width(s_zoneInfo, CP_S(panelW - 4));
     lv_label_set_text(s_zoneInfo, "Zone: -");
-    lv_obj_align_to(s_zoneInfo, panRowLabel, LV_ALIGN_OUT_BOTTOM_LEFT, 0, 10);
+    lv_obj_align_to(s_zoneInfo, panRowLabel, LV_ALIGN_OUT_BOTTOM_LEFT, 0, CP_S(10));
 
     // ── Instrument tab ──────────────────────────────────────────────────
     s_instPanel = lv_obj_create(s_cont);
     lv_obj_add_style(s_instPanel, &styleAppContainer, 0);
     lv_obj_set_style_bg_opa(s_instPanel, LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_all(s_instPanel, 0, 0);
-    lv_obj_set_size(s_instPanel, panelW, contH - tabTop - footer);
-    lv_obj_align(s_instPanel, LV_ALIGN_TOP_LEFT, 4, tabTop);
+    lv_obj_set_size(s_instPanel, CP_S(panelW), CP_S(contH - tabTop - footer));
+    lv_obj_align(s_instPanel, LV_ALIGN_TOP_LEFT, CP_S(4), CP_S(tabTop));
     lv_obj_set_scroll_dir(s_instPanel, LV_DIR_VER);
 
     lv_obj_t* rootRowLabel = nullptr;
@@ -822,7 +811,7 @@ lv_obj_t* pitched_editor_create(lv_obj_t* parent) {
     s_autoCheck = lv_checkbox_create(s_instPanel);
     lv_checkbox_set_text(s_autoCheck, "Auto");
     lv_obj_set_style_text_font(s_autoCheck, &lv_font_montserrat_10, 0);
-    lv_obj_align_to(s_autoCheck, s_rootSpin, LV_ALIGN_OUT_RIGHT_MID, 6, 0);
+    lv_obj_align_to(s_autoCheck, s_rootSpin, LV_ALIGN_OUT_RIGHT_MID, CP_S(6), 0);
     lv_obj_add_event_cb(s_autoCheck, [](lv_event_t* e) {
         if (s_syncing) return;
         KitInfo* kit = currentKit();
@@ -870,13 +859,13 @@ lv_obj_t* pitched_editor_create(lv_obj_t* parent) {
     lv_obj_t* stepLabel = lv_label_create(s_instPanel);
     lv_obj_set_style_text_font(stepLabel, &lv_font_montserrat_14, 0);
     lv_label_set_text(stepLabel, "Step:");
-    lv_obj_align_to(stepLabel, endRowLabel, LV_ALIGN_OUT_BOTTOM_LEFT, 0, 4);
+    lv_obj_align_to(stepLabel, endRowLabel, LV_ALIGN_OUT_BOTTOM_LEFT, 0, CP_S(4));
 
     s_stepBtn = lv_button_create(s_instPanel);
     lv_obj_add_style(s_stepBtn, &styleSpinbox, 0);
     lv_obj_add_style(s_stepBtn, &styleButtonPressed, LV_STATE_PRESSED);
-    lv_obj_set_width(s_stepBtn, 5 + (8 * 4));
-    lv_obj_align_to(s_stepBtn, stepLabel, LV_ALIGN_OUT_RIGHT_MID, 2, 0);
+    lv_obj_set_width(s_stepBtn, CP_S(5 + (8 * 4)));
+    lv_obj_align_to(s_stepBtn, stepLabel, LV_ALIGN_OUT_RIGHT_MID, CP_S(2), 0);
     lv_obj_t* stepValue = lv_label_create(s_stepBtn);
     lv_obj_set_style_text_font(stepValue, &lv_font_montserrat_14, 0);
     lv_label_set_text_fmt(stepValue, "x%d", kStepMultipliers[s_stepIdx]);
@@ -931,7 +920,7 @@ lv_obj_t* pitched_editor_create(lv_obj_t* parent) {
     lv_obj_add_style(s_removeBtn, &styleButton, 0);
     lv_obj_add_style(s_removeBtn, &styleButtonPressed, LV_STATE_PRESSED);
     lv_obj_add_style(s_removeBtn, &styleButtonInactive, LV_STATE_DISABLED);
-    lv_obj_align_to(s_removeBtn, voicesRowLabel, LV_ALIGN_OUT_BOTTOM_LEFT, 0, 8);
+    lv_obj_align_to(s_removeBtn, voicesRowLabel, LV_ALIGN_OUT_BOTTOM_LEFT, 0, CP_S(8));
     lv_obj_t* removeLabel = lv_label_create(s_removeBtn);
     lv_obj_set_style_text_font(removeLabel, &lv_font_montserrat_10, 0);
     lv_label_set_text(removeLabel, "Remove zone");
@@ -960,13 +949,7 @@ lv_obj_t* pitched_editor_create(lv_obj_t* parent) {
         crosspad_gui::ui_back_remove(s_backToken);
         s_backToken = 0;
         if (s_timer) { lv_timer_delete(s_timer); s_timer = nullptr; }
-        lv_indev_restore_group(getEncoder(), s_priorGroup);
-        s_priorGroup = nullptr;
-        if (s_group) {
-            lv_group_remove_all_objs(s_group);
-            lv_group_delete(s_group);
-            s_group = nullptr;
-        }
+        crosspad_gui::nav_group_close(s_group);
         s_cont = nullptr;
         s_padPanel = s_instPanel = s_zoneList = s_waveform = nullptr;
         s_tabPadBtn = s_tabInstBtn = nullptr;

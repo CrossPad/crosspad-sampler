@@ -31,6 +31,8 @@
 #ifdef USE_LVGL
 
 #include <crosspad-sampler/ui/kit_selector.hpp>
+#include "crosspad-gui/design/cp_scale.h"
+#include "crosspad-gui/components/nav_group.h"
 #include <crosspad-sampler/SamplerPlatformCallbacks.hpp>
 #include <crosspad-sampler/logic/kit_load_task.hpp>
 #include <crosspad-sampler/ui/sampler_styles.hpp>
@@ -88,8 +90,15 @@ const lv_color_t kRed   = lv_color_hex(0xFF5C5C);
 
 /* The 200 px under the 40 px top bar: the context row (4..26), the list and
  * the six type keys (30..166), LOAD and EDIT (170..198). */
-constexpr int32_t kRows    = 5;
+constexpr int32_t kRows    = 5;      ///< on the 200 px design
+#ifdef ESP_PLATFORM
+constexpr int32_t kMaxRows = kRows;
+#else
+constexpr int32_t kMaxRows = 12;     ///< a taller panel shows more
+#endif
 constexpr int32_t kRowH    = 27;
+constexpr int32_t kDesignW = 320;
+constexpr int32_t kDesignH = 200;
 constexpr int32_t kListX   = 80;
 constexpr int32_t kListW   = 230;
 constexpr int32_t kBodyY   = 30;
@@ -150,11 +159,16 @@ lv_obj_t* s_typ[kTypes] = {};
 lv_obj_t* s_typLbl[kTypes] = {};
 lv_obj_t* s_typBar[kTypes] = {};
 lv_obj_t* s_list = nullptr;   ///< the knob: the encoder turns it, a finger drags it
-lv_obj_t* s_row[kRows] = {};
-lv_obj_t* s_rowName[kRows] = {};
-lv_obj_t* s_rowMeta[kRows] = {};
-lv_obj_t* s_rowLd[kRows] = {};
-lv_obj_t* s_rowEq[kRows] = {};
+lv_obj_t* s_row[kMaxRows] = {};
+lv_obj_t* s_rowName[kMaxRows] = {};
+lv_obj_t* s_rowMeta[kMaxRows] = {};
+lv_obj_t* s_rowLd[kMaxRows] = {};
+lv_obj_t* s_rowEq[kMaxRows] = {};
+/* A larger area than the design's 320 x 200 (the simulator's 16:9
+ * fullscreen): the list and the keys take the width, more rows the height.
+ * On the design's area these are its numbers. */
+int32_t s_rows = kRows;
+int32_t s_keyW = kKeyW;
 lv_obj_t* s_sb = nullptr;
 lv_obj_t* s_sbThumb = nullptr;
 lv_obj_t* s_load = nullptr;
@@ -164,7 +178,6 @@ lv_obj_t* s_edit = nullptr;
 
 lv_group_t* s_group = nullptr;
 bool        s_listEditing = false;   ///< the list was being turned when it last got FOCUSED
-lv_group_t* s_prevGroup = nullptr;
 lv_timer_t* s_timer = nullptr;
 uint32_t    s_backToken = 0;
 
@@ -230,7 +243,6 @@ bool        s_delArmed  = false;
 
 // ── Small things ─────────────────────────────────────────────────────────────
 
-lv_indev_t* encoder() { return crosspad_gui::getGuiPlatform().getNavigationEncoder(); }
 crosspad::IKitManager* kits() { return crosspad::getKitManager(); }
 crosspad::ISampleTools* tools() { return crosspad::getPlatformServices().sampleTools; }
 crosspad::ISongEngine* songs() { return crosspad::getPlatformServices().songEngine; }
@@ -264,9 +276,9 @@ std::string plain(const std::string& s) {
 lv_obj_t* box(lv_obj_t* p, int32_t x, int32_t y, int32_t w, int32_t h, lv_color_t c) {
     lv_obj_t* o = lv_obj_create(p);
     lv_obj_remove_style_all(o);
-    lv_obj_set_pos(o, x, y);
-    lv_obj_set_size(o, w, h);
-    lv_obj_set_style_radius(o, 4, 0);
+    lv_obj_set_pos(o, CP_S(x), CP_S(y));
+    lv_obj_set_size(o, CP_S(w), CP_S(h));
+    lv_obj_set_style_radius(o, CP_S(4), 0);
     lv_obj_set_style_bg_color(o, c, 0);
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
     lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
@@ -287,8 +299,7 @@ lv_obj_t* txt(lv_obj_t* p, const lv_font_t* f, lv_color_t c, const char* s) {
 lv_obj_t* key(lv_obj_t* p, int32_t x, int32_t y, int32_t w, int32_t h, lv_event_cb_t cb, void* ud) {
     lv_obj_t* b = box(p, x, y, w, h, kPanel);
     lv_obj_set_style_bg_color(b, kPress, LV_STATE_PRESSED);
-    lv_obj_set_style_outline_color(b, lv_color_white(), LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_width(b, 2, LV_STATE_FOCUS_KEY);
+    crosspad_gui::nav_focus_ring(b, lv_color_white());
     lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
     return b;
@@ -753,22 +764,22 @@ void refresh() {
     uint16_t off = s_off[t];
     s_sel[t] = sel;
     if (sel < off) off = sel;
-    if (sel >= off + kRows) off = (uint16_t)(sel - kRows + 1);
-    if (n <= kRows) off = 0;
-    else if (off > n - kRows) off = (uint16_t)(n - kRows);
+    if (sel >= off + s_rows) off = (uint16_t)(sel - s_rows + 1);
+    if (n <= s_rows) off = 0;
+    else if (off > n - s_rows) off = (uint16_t)(n - s_rows);
     s_off[t] = off;
 
     crosspad::ISampleTools* st = tools();
     const bool sounding = st && st->previewing() && !s_previewKey.empty();
-    for (int j = 0; j < kRows; ++j) {
+    for (int j = 0; j < s_rows; ++j) {
         const Item* r = item_at(t, (uint16_t)(off + j));
         lv_obj_t* row = s_row[j];
         if (!r) { lv_obj_add_flag(row, LV_OBJ_FLAG_HIDDEN); continue; }
         lv_obj_remove_flag(row, LV_OBJ_FLAG_HIDDEN);
         const bool s = off + j == sel;
         lv_obj_set_style_bg_opa(row, s ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-        lv_obj_set_style_border_width(row, s ? 2 : 0, 0);
-        lv_obj_set_style_border_color(row, c, 0);
+        lv_obj_set_style_border_width(row, CP_S(s ? 2 : 0), 0);
+        lv_obj_set_style_border_color(row, s_listEditing ? c : crosspad_gui::kNavPicked, 0);
         set_text(s_rowName[j], r->name.c_str());
         lv_obj_set_style_text_color(s_rowName[j], r->kind == Kind::NewKit ? c : kText, 0);
         meta_text(*r, b, sizeof b);
@@ -778,13 +789,13 @@ void refresh() {
         if (sounding && r->path == s_previewKey) lv_obj_remove_flag(s_rowEq[j], LV_OBJ_FLAG_HIDDEN);
         else                                     lv_obj_add_flag(s_rowEq[j], LV_OBJ_FLAG_HIDDEN);
     }
-    if (n > kRows) {
-        const int32_t H = kRows * kRowH - 3;
-        int32_t th = H * kRows / n;
+    if (n > s_rows) {
+        const int32_t H = s_rows * kRowH - 3;
+        int32_t th = H * s_rows / n;
         if (th < 14) th = 14;
         lv_obj_remove_flag(s_sb, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_height(s_sbThumb, th);
-        lv_obj_set_y(s_sbThumb, (H - th) * off / (n - kRows));
+        lv_obj_set_height(s_sbThumb, CP_S(th));
+        lv_obj_set_y(s_sbThumb, CP_S((H - th) * off / (n - s_rows)));
         lv_obj_set_style_bg_color(s_sbThumb, c, 0);
     } else {
         lv_obj_add_flag(s_sb, LV_OBJ_FLAG_HIDDEN);
@@ -805,7 +816,7 @@ void paint_load() {
         const int pct = kitBusy ? kit_load_task_progress() : 50;
         lv_obj_set_style_bg_color(s_load, kPanel, 0);
         lv_obj_remove_flag(s_loadFill, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_width(s_loadFill, kKeyW * pct / 100);
+        lv_obj_set_width(s_loadFill, CP_S(s_keyW * pct / 100));
         lv_obj_set_style_bg_color(s_loadFill, c, 0);
         if (kitBusy) std::snprintf(b, sizeof b, "LOADING %d%%", pct);
         else         std::snprintf(b, sizeof b, "OPENING");
@@ -1060,9 +1071,7 @@ void card_paint() {
 
 void typing_close() {
     if (!s_typing) return;
-    if (lv_indev_t* enc = encoder()) lv_indev_set_group(enc, s_cardGroup ? s_cardGroup : s_group);
-    /* Deferred: the click that closed it is still being read out of this group. */
-    if (s_typeGroup) { lv_group_delete_deferred(s_typeGroup); s_typeGroup = nullptr; }
+    crosspad_gui::nav_group_close(s_typeGroup);
     lv_obj_delete_async(s_typing);
     s_typing   = nullptr;
     s_typeArea = nullptr;
@@ -1072,8 +1081,7 @@ void typing_close() {
 void card_close() {
     typing_close();
     if (!s_card) return;
-    if (lv_indev_t* enc = encoder()) lv_indev_set_group(enc, s_group);
-    if (s_cardGroup) { lv_group_delete_deferred(s_cardGroup); s_cardGroup = nullptr; }
+    crosspad_gui::nav_group_close(s_cardGroup);
     lv_obj_delete_async(s_card);
     s_card = s_cardTitle = s_delRow = nullptr;
     for (int i = 0; i < kFields; ++i) s_cardRow[i] = s_cardVal[i] = nullptr;
@@ -1148,13 +1156,12 @@ void type_field(Field field) {
     lv_obj_add_flag(s_typing, LV_OBJ_FLAG_FLOATING);
     lv_obj_set_style_bg_color(s_typing, kBg, 0);
     lv_obj_set_style_bg_opa(s_typing, LV_OPA_COVER, 0);
-    lv_obj_set_style_pad_all(s_typing, 4, 0);
-    lv_obj_set_style_pad_row(s_typing, 3, 0);
+    lv_obj_set_style_pad_all(s_typing, CP_S(4), 0);
+    lv_obj_set_style_pad_row(s_typing, CP_S(3), 0);
     lv_obj_set_flex_flow(s_typing, LV_FLEX_FLOW_COLUMN);
     lv_obj_remove_flag(s_typing, LV_OBJ_FLAG_SCROLLABLE);
 
-    s_typeGroup = lv_group_create();
-    if (lv_indev_t* enc = encoder()) lv_indev_set_group(enc, s_typeGroup);
+    s_typeGroup = crosspad_gui::nav_group_open();
 
     lv_obj_t* title = txt(s_typing, &lv_font_montserrat_10, lv_color_hex(kTypeCol[s_type]),
                           kFieldTitle[(int)field]);
@@ -1213,15 +1220,14 @@ void delete_cb(lv_event_t*) {
 lv_obj_t* card_row(const char* tag, const char* value, lv_event_cb_t cb, void* ud, lv_obj_t** valueOut) {
     lv_obj_t* row = lv_obj_create(s_card);
     lv_obj_remove_style_all(row);
-    lv_obj_set_size(row, LV_PCT(100), 24);
-    lv_obj_set_style_radius(row, 4, 0);
+    lv_obj_set_size(row, LV_PCT(100), CP_S(24));
+    lv_obj_set_style_radius(row, CP_S(4), 0);
     lv_obj_set_style_bg_color(row, kPanel, 0);
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(row, kPress, LV_STATE_PRESSED);
-    lv_obj_set_style_pad_hor(row, 7, 0);
-    lv_obj_set_style_pad_column(row, 6, 0);
-    lv_obj_set_style_outline_color(row, lv_color_white(), LV_STATE_FOCUSED);
-    lv_obj_set_style_outline_width(row, 2, LV_STATE_FOCUSED);
+    lv_obj_set_style_pad_hor(row, CP_S(7), 0);
+    lv_obj_set_style_pad_column(row, CP_S(6), 0);
+    crosspad_gui::nav_focus_ring(row);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
@@ -1234,7 +1240,7 @@ lv_obj_t* card_row(const char* tag, const char* value, lv_event_cb_t cb, void* u
     }
 
     lv_obj_t* name = txt(row, &lv_font_montserrat_10, kDim, tag);
-    lv_obj_set_width(name, 40);
+    lv_obj_set_width(name, CP_S(40));
 
     lv_obj_t* val = txt(row, &lv_font_montserrat_10, kText, value ? value : "");
     lv_label_set_long_mode(val, LV_LABEL_LONG_DOT);
@@ -1251,14 +1257,13 @@ lv_obj_t* card_row(const char* tag, const char* value, lv_event_cb_t cb, void* u
 lv_obj_t* card_button(const char* text, lv_event_cb_t cb, bool accent) {
     lv_obj_t* row = lv_obj_create(s_card);
     lv_obj_remove_style_all(row);
-    lv_obj_set_size(row, LV_PCT(100), 26);
-    lv_obj_set_style_radius(row, 4, 0);
+    lv_obj_set_size(row, LV_PCT(100), CP_S(26));
+    lv_obj_set_style_radius(row, CP_S(4), 0);
     const lv_color_t c = lv_color_hex(kTypeCol[s_type]);
     lv_obj_set_style_bg_color(row, accent ? c : kPanel, 0);
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(row, kPress, LV_STATE_PRESSED);
-    lv_obj_set_style_outline_color(row, lv_color_white(), LV_STATE_FOCUSED);
-    lv_obj_set_style_outline_width(row, 2, LV_STATE_FOCUSED);
+    crosspad_gui::nav_focus_ring(row);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(row, cb, LV_EVENT_CLICKED, nullptr);
@@ -1298,29 +1303,28 @@ void open_card() {
     lv_obj_add_flag(s_card, LV_OBJ_FLAG_FLOATING);
     lv_obj_set_style_bg_color(s_card, kBg, 0);
     lv_obj_set_style_bg_opa(s_card, LV_OPA_COVER, 0);
-    lv_obj_set_style_pad_all(s_card, 4, 0);
-    lv_obj_set_style_pad_row(s_card, 4, 0);
+    lv_obj_set_style_pad_all(s_card, CP_S(4), 0);
+    lv_obj_set_style_pad_row(s_card, CP_S(4), 0);
     lv_obj_set_flex_flow(s_card, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(s_card, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(s_card, LV_SCROLLBAR_MODE_OFF);
 
-    s_cardGroup = lv_group_create();
-    if (lv_indev_t* enc = encoder()) lv_indev_set_group(enc, s_cardGroup);
+    s_cardGroup = crosspad_gui::nav_group_open();
 
     /* The title: the name, and what kind of thing it is, in the list's colour. */
     lv_obj_t* head = lv_obj_create(s_card);
     lv_obj_remove_style_all(head);
-    lv_obj_set_size(head, LV_PCT(100), 22);
-    lv_obj_set_style_radius(head, 4, 0);
+    lv_obj_set_size(head, LV_PCT(100), CP_S(22));
+    lv_obj_set_style_radius(head, CP_S(4), 0);
     lv_obj_set_style_bg_color(head, kPanel, 0);
     lv_obj_set_style_bg_opa(head, LV_OPA_COVER, 0);
     lv_obj_remove_flag(head, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_t* mark = box(head, 2, 4, 3, 14, lv_color_hex(kTypeCol[s_type]));
-    lv_obj_set_style_radius(mark, 2, 0);
+    lv_obj_set_style_radius(mark, CP_S(2), 0);
     s_cardTitle = txt(head, &lv_font_montserrat_14, kText, it->name.c_str());
     lv_label_set_long_mode(s_cardTitle, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(s_cardTitle, 220);
-    lv_obj_align(s_cardTitle, LV_ALIGN_LEFT_MID, 10, 0);
+    lv_obj_set_width(s_cardTitle, CP_S(220));
+    lv_obj_align(s_cardTitle, LV_ALIGN_LEFT_MID, CP_S(10), 0);
     const char* kind = it->kind == Kind::PitchedKit ? "PITCHED KIT"
                      : it->kind == Kind::Inst ? "INSTRUMENT"
                      : it->kind == Kind::Song ? "SONG"
@@ -1329,7 +1333,7 @@ void open_card() {
                      : s_type == Slice ? "SLICE KIT"
                      : own_kit(it) ? "YOUR KIT" : "KIT";
     lv_obj_t* kl = txt(head, &lv_font_montserrat_10, lv_color_hex(kTypeCol[s_type]), kind);
-    lv_obj_align(kl, LV_ALIGN_RIGHT_MID, -6, 0);
+    lv_obj_align(kl, LV_ALIGN_RIGHT_MID, CP_S(-6), 0);
 
     char b[48];
     lv_obj_t* first = nullptr;
@@ -1421,6 +1425,7 @@ void type_focus_cb(lv_event_t* e) {
 /// Still on the list, no longer turning it: the long press let go of it.
 void leave_list(void*) {
     if (!s_group || lv_group_get_focused(s_group) != s_list || lv_group_get_editing(s_group)) return;
+    lv_indev_wait_release(crosspad_gui::nav_encoder());   // still held: letting go would click the type
     focus_type(nullptr);
 }
 
@@ -1431,7 +1436,9 @@ void leave_list(void*) {
 void list_focus_cb(lv_event_t*) {
     const bool editing = s_group && lv_group_get_editing(s_group);
     if (s_listEditing && !editing) lv_async_call(leave_list, nullptr);
+    if (s_listEditing == editing) return;
     s_listEditing = editing;
+    refresh();   // the kit picked: the focus, or what LOAD and EDIT act on
 }
 
 void load_cb(lv_event_t*) { do_load(); }
@@ -1460,19 +1467,17 @@ void list_press_cb(lv_event_t* e) {
         lv_point_t v;
         lv_indev_get_vect(in, &v);
         s_dragAcc += v.y;
-        while (s_dragAcc >= kRowH)  { s_dragAcc -= kRowH; step(-1); s_dragged = true; }
-        while (s_dragAcc <= -kRowH) { s_dragAcc += kRowH; step(1);  s_dragged = true; }
+        const int32_t rowH = CP_S(kRowH);
+        while (s_dragAcc >= rowH)  { s_dragAcc -= rowH; step(-1); s_dragged = true; }
+        while (s_dragAcc <= -rowH) { s_dragAcc += rowH; step(1);  s_dragged = true; }
         return;
     }
     if (code != LV_EVENT_CLICKED) return;
     if (!pointer) { do_load(); return; }
     if (s_dragged) return;
-    lv_point_t p;
-    lv_indev_get_point(in, &p);
-    lv_area_t a;
-    lv_obj_get_coords(s_list, &a);
-    const int j = (int)((p.y - a.y1) / kRowH);
-    if (j < 0 || j >= kRows) return;
+    const int32_t y = cp_touch_in(s_list).y;
+    const int j = (int)(y / kRowH);
+    if (y < 0 || j >= s_rows) return;
     const uint16_t idx = (uint16_t)(s_off[s_type] + j);
     if (idx >= s_items[s_type].size()) return;
     if (idx == s_sel[s_type]) { do_load(); return; }
@@ -1606,6 +1611,14 @@ lv_obj_t* kit_selector_create(const KitSelectorConfig& config) {
     s_listAsked = false;
     for (int t = 0; t < kTypes; ++t) { s_sel[t] = s_off[t] = 0; s_seen[t] = false; }
 
+    lv_obj_update_layout(config.parent);
+    const int32_t dW = LV_MAX(0, cp_unscale(lv_obj_get_content_width(config.parent)) - kDesignW);
+    const int32_t dH = LV_MAX(0, cp_unscale(lv_obj_get_content_height(config.parent)) - kDesignH);
+    s_rows = LV_MIN(kMaxRows, kRows + dH / kRowH);
+    s_keyW = kKeyW + dW / 2;
+    const int32_t listW = kListW + dW;
+    const int32_t keysY = kKeysY + dH;
+
     lv_obj_t* root = lv_obj_create(config.parent);
     lv_obj_remove_style_all(root);
     lv_obj_set_size(root, LV_PCT(100), LV_PCT(100));
@@ -1615,35 +1628,30 @@ lv_obj_t* kit_selector_create(const KitSelectorConfig& config) {
     lv_obj_add_event_cb(root, overlay_deleted_cb, LV_EVENT_DELETE, nullptr);
     s_overlay = root;
 
-    s_group = lv_group_create();
-    lv_group_set_wrap(s_group, true);
-    if (lv_indev_t* enc = encoder()) {
-        s_prevGroup = lv_indev_get_group(enc);
-        lv_indev_set_group(enc, s_group);
-    }
+    s_group = crosspad_gui::nav_group_open();
 
     /* The context row. */
-    lv_obj_t* ctx = box(root, 4, 4, 312, 22, kPanel);
+    lv_obj_t* ctx = box(root, 4, 4, 312 + dW, 22, kPanel);
     s_info = txt(ctx, &lv_font_montserrat_14, kText, "");
     lv_label_set_recolor(s_info, true);
     lv_label_set_long_mode(s_info, LV_LABEL_LONG_DOT);
     /* One line, cut with dots: without a height a dotted label wraps, and a
      * long author pushed LOADED down over the type keys. */
-    lv_obj_set_size(s_info, 300, lv_font_get_line_height(&lv_font_montserrat_14));
-    lv_obj_align(s_info, LV_ALIGN_LEFT_MID, 8, 0);
+    lv_obj_set_size(s_info, CP_S(300 + dW), CP_S(cp_unscale(lv_font_get_line_height(&lv_font_montserrat_14))));
+    lv_obj_align(s_info, LV_ALIGN_LEFT_MID, CP_S(8), 0);
 
     /* The list: one object the encoder turns, five rows drawn in it. */
     s_list = lv_CreateEditableButton(root);
     lv_obj_remove_style_all(s_list);
-    lv_obj_set_pos(s_list, kListX, kBodyY);
-    lv_obj_set_size(s_list, kListW, kRows * kRowH);
+    lv_obj_set_pos(s_list, CP_S(kListX), CP_S(kBodyY));
+    lv_obj_set_size(s_list, CP_S(listW), CP_S(s_rows * kRowH));
     lv_obj_remove_flag(s_list, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_remove_flag(s_list, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
     lv_obj_add_flag(s_list, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_radius(s_list, 4, 0);
+    lv_obj_set_style_radius(s_list, CP_S(4), 0);
     /* Left for the keys (a long press), it says it is still there. */
     lv_obj_set_style_outline_color(s_list, kDim, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_width(s_list, 1, LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_outline_width(s_list, CP_S(1), LV_STATE_FOCUS_KEY);
     lv_obj_set_style_outline_width(s_list, 0, LV_STATE_FOCUS_KEY | LV_STATE_EDITED);
     lv_obj_add_event_cb(s_list, list_key_cb, LV_EVENT_KEY, nullptr);
     lv_obj_add_event_cb(s_list, list_press_cb, LV_EVENT_PRESSED, nullptr);
@@ -1651,32 +1659,32 @@ lv_obj_t* kit_selector_create(const KitSelectorConfig& config) {
     lv_obj_add_event_cb(s_list, list_press_cb, LV_EVENT_CLICKED, nullptr);
     lv_obj_add_event_cb(s_list, list_focus_cb, LV_EVENT_FOCUSED, nullptr);
     lv_group_add_obj(s_group, s_list);
-    for (int j = 0; j < kRows; ++j) {
-        lv_obj_t* r = box(s_list, 0, j * kRowH, kListW, kRowH - 3, kPanel);
+    for (int j = 0; j < s_rows; ++j) {
+        lv_obj_t* r = box(s_list, 0, j * kRowH, listW, kRowH - 3, kPanel);
         lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, 0);
         s_rowLd[j] = box(r, 2, 6, 3, kRowH - 15, kLime);
-        lv_obj_set_style_radius(s_rowLd[j], 2, 0);
+        lv_obj_set_style_radius(s_rowLd[j], CP_S(2), 0);
         s_rowName[j] = txt(r, &lv_font_montserrat_14, kText, "");
-        lv_obj_set_width(s_rowName[j], 160);
+        lv_obj_set_width(s_rowName[j], CP_S(160 + dW));
         lv_label_set_long_mode(s_rowName[j], LV_LABEL_LONG_DOT);
-        lv_obj_align(s_rowName[j], LV_ALIGN_LEFT_MID, 9, 0);
+        lv_obj_align(s_rowName[j], LV_ALIGN_LEFT_MID, CP_S(9), 0);
         s_rowMeta[j] = txt(r, &lv_font_montserrat_10, kDim, "");
-        lv_obj_align(s_rowMeta[j], LV_ALIGN_RIGHT_MID, -6, 0);
+        lv_obj_align(s_rowMeta[j], LV_ALIGN_RIGHT_MID, CP_S(-6), 0);
         s_rowEq[j] = lv_obj_create(r);
         lv_obj_remove_style_all(s_rowEq[j]);
         lv_obj_remove_flag(s_rowEq[j], LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_set_size(s_rowEq[j], 8, 10);
-        lv_obj_align(s_rowEq[j], LV_ALIGN_RIGHT_MID, -50, 0);
+        lv_obj_set_size(s_rowEq[j], CP_S(8), CP_S(10));
+        lv_obj_align(s_rowEq[j], LV_ALIGN_RIGHT_MID, CP_S(-50), 0);
         for (int k = 0; k < 3; ++k) {
             lv_obj_t* bar = box(s_rowEq[j], k * 3, 2 + (k % 2) * 4, 2, 8 - (k % 2) * 4, kMint);
             lv_obj_set_style_radius(bar, 0, 0);
         }
         s_row[j] = r;
     }
-    s_sb = box(root, 313, kBodyY, 2, kRows * kRowH - 3, kPanel);
-    lv_obj_set_style_radius(s_sb, 1, 0);
+    s_sb = box(root, 313 + dW, kBodyY, 2, s_rows * kRowH - 3, kPanel);
+    lv_obj_set_style_radius(s_sb, CP_S(1), 0);
     s_sbThumb = box(s_sb, 0, 0, 2, 14, kLime);
-    lv_obj_set_style_radius(s_sbThumb, 1, 0);
+    lv_obj_set_style_radius(s_sbThumb, CP_S(1), 0);
 
     /* The lists on the left, then LOAD and EDIT: the encoder's walk after the
      * list. */
@@ -1684,17 +1692,17 @@ lv_obj_t* kit_selector_create(const KitSelectorConfig& config) {
         s_typ[i] = key(root, 4, kBodyY + i * kTypeGap, kTypeW, kTypeH, type_cb, (void*)(intptr_t)i);
         lv_obj_add_event_cb(s_typ[i], type_focus_cb, LV_EVENT_FOCUSED, (void*)(intptr_t)i);
         s_typLbl[i] = txt(s_typ[i], &lv_font_montserrat_14, lv_color_hex(kTypeCol[i]), kTypeName[i]);
-        lv_obj_align(s_typLbl[i], LV_ALIGN_LEFT_MID, 9, 0);
+        lv_obj_align(s_typLbl[i], LV_ALIGN_LEFT_MID, CP_S(9), 0);
         s_typBar[i] = box(s_typ[i], 2, (kTypeH - 14) / 2, 3, 14, kLime);
-        lv_obj_set_style_radius(s_typBar[i], 2, 0);
+        lv_obj_set_style_radius(s_typBar[i], CP_S(2), 0);
         if (type_enabled((uint8_t)i)) lv_group_add_obj(s_group, s_typ[i]);
     }
-    s_load = key(root, 4, kKeysY, kKeyW, kKeyH, load_cb, nullptr);
+    s_load = key(root, 4, keysY, s_keyW, kKeyH, load_cb, nullptr);
     lv_obj_set_style_clip_corner(s_load, true, 0);
     s_loadFill = box(s_load, 0, 0, 0, 30, kLime);
     s_loadLbl = txt(s_load, &lv_font_montserrat_14, kInk, "LOAD");
     lv_group_add_obj(s_group, s_load);
-    s_edit = key(root, 162, kKeysY, kKeyW, kKeyH, edit_cb, nullptr);
+    s_edit = key(root, 162 + dW / 2, keysY, s_keyW, kKeyH, edit_cb, nullptr);
     lv_obj_center(txt(s_edit, &lv_font_montserrat_14, kText, "EDIT"));
     lv_group_add_obj(s_group, s_edit);
 
@@ -1755,15 +1763,10 @@ void reset_state() {
         s_padLogicPushed = false;
     }
 
-    /* A card or its keyboard still up: their groups are not children of the
-     * screen, so they go here, and the encoder may be reading one of them --
-     * it goes back to the list's group before either is freed. */
-    if (lv_indev_t* enc = encoder()) {
-        lv_group_t* g = lv_indev_get_group(enc);
-        if (g == s_typeGroup || g == s_cardGroup) lv_indev_set_group(enc, s_group);
-    }
-    if (s_typeGroup) { lv_group_delete(s_typeGroup); s_typeGroup = nullptr; }
-    if (s_cardGroup) { lv_group_delete(s_cardGroup); s_cardGroup = nullptr; }
+    /* A card or its keyboard may still be up; their groups are not children
+     * of the screen. */
+    crosspad_gui::nav_group_close(s_typeGroup);
+    crosspad_gui::nav_group_close(s_cardGroup);
     s_card = s_typing = s_typeArea = s_cardTitle = s_delRow = nullptr;
     for (int i = 0; i < kFields; ++i) s_cardRow[i] = s_cardVal[i] = nullptr;
     s_cardKit  = -1;
@@ -1772,11 +1775,7 @@ void reset_state() {
     if (s_backToken) { crosspad_gui::ui_back_remove(s_backToken); s_backToken = 0; }
     if (s_timer) { lv_timer_delete(s_timer); s_timer = nullptr; }
 
-    if (lv_indev_t* enc = encoder()) {
-        if (lv_indev_get_group(enc) == s_group) lv_indev_restore_group(enc, s_prevGroup);
-    }
-    s_prevGroup = nullptr;
-    if (s_group) { lv_group_delete(s_group); s_group = nullptr; }
+    crosspad_gui::nav_group_close(s_group);
     s_listEditing = false;
 
     /* Swapped out, not cleared: a cleared vector keeps its block. */
@@ -1794,7 +1793,7 @@ void reset_state() {
     s_overlay = s_info = s_list = s_sb = s_sbThumb = nullptr;
     s_load = s_loadFill = s_loadLbl = s_edit = nullptr;
     for (int i = 0; i < kTypes; ++i) s_typ[i] = s_typLbl[i] = s_typBar[i] = nullptr;
-    for (int j = 0; j < kRows; ++j) s_row[j] = s_rowName[j] = s_rowMeta[j] = s_rowLd[j] = s_rowEq[j] = nullptr;
+    for (int j = 0; j < kMaxRows; ++j) s_row[j] = s_rowName[j] = s_rowMeta[j] = s_rowLd[j] = s_rowEq[j] = nullptr;
 }
 
 } // namespace

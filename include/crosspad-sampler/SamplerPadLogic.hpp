@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <atomic>
 #include <crosspad/pad/IPadLogicHandler.hpp>
 #include <crosspad/pad/PadPerformance.hpp>
 #include <crosspad/event/IEventBus.hpp>
@@ -117,7 +118,7 @@ private:
     bool    fullLevel_     = false;
     Levels  levels_        = Levels::Off;
     uint8_t levelsSource_  = 0;
-    uint8_t lastPad_       = 0;
+    std::atomic<uint8_t> lastPad_{0};
 
     // EventBus subscription handles
     crosspad::SubscriptionHandle samplePlaybackHandle_ = nullptr;

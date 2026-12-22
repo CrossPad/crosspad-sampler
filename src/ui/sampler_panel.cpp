@@ -3,6 +3,8 @@
 
 
 #include <lvgl.h>
+#include "crosspad-gui/design/cp_scale.h"
+#include "crosspad-gui/components/nav_group.h"
 #include "crosspad-sampler/SamplerPlatformCallbacks.hpp"
 #include "crosspad-sampler/SamplerConfig.hpp"
 #include "crosspad-sampler/ui/sampler_panel.hpp"
@@ -100,17 +102,16 @@ static lv_obj_t * padChip      = NULL;   // "PAD 5" in the pad's colour, on the 
 
 static void style_button(lv_obj_t * b, int32_t w, int32_t h)
 {
-    lv_obj_set_size(b, w, h);
+    lv_obj_set_size(b, CP_S(w), CP_S(h));
     lv_obj_set_style_pad_all(b, 0, 0);
-    lv_obj_set_style_radius(b, 6, 0);
+    lv_obj_set_style_radius(b, CP_S(6), 0);
     lv_obj_set_style_shadow_width(b, 0, 0);
     lv_obj_set_style_bg_color(b, kPanel, 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
     /* On the button, not the label: the label takes it, so a lit switch reads
      * dark on the accent. */
     lv_obj_set_style_text_color(b, kText, 0);
-    lv_obj_set_style_outline_color(b, kFocus, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_width(b, 2, LV_STATE_FOCUS_KEY);
+    crosspad_gui::nav_focus_ring(b, kFocus);
 }
 
 static lv_obj_t * make_button(lv_obj_t * parent, int32_t w, const char * text, lv_event_cb_t cb, void * ud = nullptr)
@@ -183,10 +184,10 @@ static lv_obj_t * make_row(lv_obj_t * parent, int32_t h)
 {
     lv_obj_t * r = lv_obj_create(parent);
     lv_obj_remove_style_all(r);
-    lv_obj_set_size(r, LV_PCT(100), h);
+    lv_obj_set_size(r, LV_PCT(100), CP_S(h));
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(r, 3, 0);
+    lv_obj_set_style_pad_column(r, CP_S(3), 0);
     lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
     /* The encoder's outline sits outside its button: clipped by the row, only
      * the edge facing the next button showed. */
@@ -371,8 +372,8 @@ static void show_selected_pad(int pad)
         if (pad >= 0 && pad < 16) {
             lv_obj_t * btn = lv_obj_get_child(buttonFrame, notes[pad] - 1);
             lv_obj_set_style_outline_color(btn, kFocus, 0);
-            lv_obj_set_style_outline_width(btn, 2, 0);
-            lv_obj_set_style_outline_pad(btn, 1, 0);
+            lv_obj_set_style_outline_width(btn, CP_S(2), 0);
+            lv_obj_set_style_outline_pad(btn, CP_S(1), 0);
         }
     }
     s_selectedPad = pad;
@@ -559,9 +560,7 @@ static void save_choice_cb(int index, void *) {
             kit->pads[i].dirty = false;
             kit->pads[i].dirtyModified = false;
         }
-        // Discard: reload the kit from storage.
-        auto* kitMgr = crosspad::getKitManager();
-        if (index == 1 && kitMgr) kitMgr->loadKit(*kit);
+        if (index == 1) kit_load_task_discard_edits();
     }
     lv_async_call(close_sampler_async, nullptr);
 }
@@ -634,6 +633,11 @@ static void set_live_scope_capture(bool enabled) {
 static void waveform_mode_click_cb(lv_event_t*);
 static void sync_engine_view();
 
+/// The scope's size in design px: the waveform canvas', or the whole panel's
+/// where the waveform is drawn at the display's own pixels.
+static int32_t scopeW = WAVEFORM_CANVAS_WIDTH;
+static int32_t scopeH = WAVEFORM_CANVAS_HEIGHT;
+
 /// (Re)create the scope view if it doesn't exist yet. create_scope_view()
 /// needs a ~21 KB contiguous PSRAM block; a fragmented heap at panel-create
 /// time (e.g. right after browsing 40 kits' thumbnails in the selector) can
@@ -644,12 +648,14 @@ static void sync_engine_view();
 static void ensure_scope_view() {
     if (scopeView || !waveformCanvas) return;
     lv_obj_t* cont = lv_obj_get_parent(waveformCanvas);
-    scopeView = create_scope_view(cont, WAVEFORM_CANVAS_WIDTH, WAVEFORM_CANVAS_HEIGHT);
+    scopeView = create_scope_view(cont, scopeW, scopeH);
     if (!scopeView) return;
     lv_obj_center(scopeView);   // over the waveform, in its panel
     lv_obj_add_flag(scopeView, LV_OBJ_FLAG_HIDDEN);
     scope_view_set_active(scopeView, false);
     lv_obj_add_event_cb(scopeView, waveform_mode_click_cb, LV_EVENT_CLICKED, nullptr);
+    crosspad_gui::nav_focus_ring(scopeView, kFocus);
+    lv_obj_set_style_outline_pad(scopeView, 0, LV_STATE_FOCUS_KEY);   // it draws over its whole area
 }
 
 static void apply_waveform_display_mode() {
@@ -657,6 +663,11 @@ static void apply_waveform_display_mode() {
 
     const bool showScope = waveformDisplayMode != WaveformDisplayMode::File
                         && scopeSourceKind >= 0;
+    /* The encoder steps the modes on FILE, and on the scope that takes its
+     * place: whichever is shown keeps the focus the other had. */
+    lv_obj_t* focused = g_sampler ? lv_group_get_focused(g_sampler) : nullptr;
+    const bool stepping = focused && (focused == waveformModeLabel || focused == scopeView);
+    if (stepping && !lv_obj_get_group(scopeView)) lv_group_add_obj(g_sampler, scopeView);
     scope_view_set_active(scopeView, false);
     if (showScope) {
         scope_view_set_mode(scopeView,
@@ -683,6 +694,7 @@ static void apply_waveform_display_mode() {
             lv_obj_clear_flag(waveformModeLabel, LV_OBJ_FLAG_HIDDEN);
         }
     }
+    if (stepping) lv_group_focus_obj(showScope ? scopeView : waveformModeLabel);
 }
 
 static void waveform_mode_click_cb(lv_event_t*) {
@@ -1094,11 +1106,9 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
         *actualSamples = count;
         return WaveformStatus::Ok;
     }, nullptr);
-    g_sampler = lv_group_create(); // create the group for the sampler buttons
-    lv_indev_t * navEncoder = crosspad_gui::getGuiPlatform().getNavigationEncoder();
-    if (navEncoder) lv_indev_set_group(navEncoder, g_sampler); // set the group for the encoder input device
+    g_sampler = crosspad_gui::nav_group_open();
     lv_obj_t * cont = lv_obj_create(parent);
-    lv_obj_set_size(cont, lv_obj_get_content_width(parent), lv_obj_get_content_height(parent));
+    lv_obj_set_size(cont, CP_S(cp_unscale(lv_obj_get_content_width(parent))), CP_S(cp_unscale(lv_obj_get_content_height(parent))));
     lv_obj_center(cont);
     lv_obj_add_style(cont, &styleAppContainer, 0);
     lv_obj_set_style_bg_color(cont, kBg, 0);
@@ -1106,6 +1116,12 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
     lv_obj_set_style_pad_all(cont, 0, 0);
     lv_obj_remove_flag(cont, LV_OBJ_FLAG_SCROLLABLE);
     g_parentContainer = cont;
+
+    /* An area larger than the design's 320 x 200 (the simulator's 16:9
+     * fullscreen): the rows take the width, the pads and the picture the
+     * height, the keys stay at the bottom. Zero on the board. */
+    const int32_t dW = LV_MAX(0, cp_unscale(lv_obj_get_content_width(parent)) - 320);
+    const int32_t dH = LV_MAX(0, cp_unscale(lv_obj_get_content_height(parent)) - 200);
 
     /* The screen on the design's three bands (UX 2000 section 5.1): the
      * context row at y 34, the pads and the sound from y 60, the switches at
@@ -1137,8 +1153,8 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
      * switched with MODE and a pad (UX 2000 section 2). The 30 px it held go
      * to the kit's name, which is the thing on this row worth reading. */
     lv_obj_t * top = make_row(body, 22);
-    lv_obj_set_pos(top, 6, SMP_Y(35));
-    lv_obj_set_width(top, 308);
+    lv_obj_set_pos(top, CP_S(6), CP_S(SMP_Y(35)));
+    lv_obj_set_width(top, CP_S(308 + dW));
     padChip = lv_obj_create(top);
     lv_obj_remove_style_all(padChip);
     style_button(padChip, 56, 22);
@@ -1167,10 +1183,10 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
     }
 
     // -- the pads, and the sound of the last one --
-    lv_obj_t * mid = make_row(body, 138);
-    lv_obj_set_pos(mid, 6, SMP_Y(62));
-    lv_obj_set_width(mid, 308);
-    lv_obj_set_style_pad_column(mid, 5, 0);
+    lv_obj_t * mid = make_row(body, 138 + dH);
+    lv_obj_set_pos(mid, CP_S(6), CP_S(SMP_Y(62)));
+    lv_obj_set_width(mid, CP_S(308 + dW));
+    lv_obj_set_style_pad_column(mid, CP_S(5), 0);
 
     g_samplerPadEditorLogic = std::make_shared<PadEditorLogicHandler>();
     crosspad::getPadManager().registerPadLogic("Pad editor", g_samplerPadEditorLogic);
@@ -1184,20 +1200,20 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
     /* Squares in the kit's colours on the dark, big enough for a finger:
      * 30 px and 3 between, which is what the width leaves beside the
      * waveform and the meter. */
-    constexpr int32_t kCellW = 31, kCellH = 32;   // the design's pad
+    const int32_t kCellW = 31 + dH / 4, kCellH = 32 + dH / 4;   // the design's pad, 31 x 32
     constexpr int32_t kGap  = 2;
     if (buttonFrame) {
-        lv_obj_set_size(buttonFrame, 4 * kCellW + 3 * kGap, 4 * kCellH + 3 * kGap);
+        lv_obj_set_size(buttonFrame, CP_S(4 * kCellW + 3 * kGap), CP_S(4 * kCellH + 3 * kGap));
         lv_obj_set_style_pad_all(buttonFrame, 0, 0);
         lv_obj_set_style_border_width(buttonFrame, 0, 0);
         uint32_t cnt = lv_obj_get_child_cnt(buttonFrame);
         for (uint32_t i = 0; i < cnt; ++i) {
             lv_obj_t * btn = lv_obj_get_child(buttonFrame, i);
             if (!btn) continue;
-            lv_obj_set_size(btn, kCellW, kCellH);
-            lv_obj_align(btn, LV_ALIGN_TOP_LEFT, (int32_t)(i % 4) * (kCellW + kGap),
-                         (int32_t)(i / 4) * (kCellH + kGap));
-            lv_obj_set_style_radius(btn, 5, 0);
+            lv_obj_set_size(btn, CP_S(kCellW), CP_S(kCellH));
+            lv_obj_align(btn, LV_ALIGN_TOP_LEFT, CP_S((int32_t)(i % 4) * (kCellW + kGap)),
+                         CP_S((int32_t)(i / 4) * (kCellH + kGap)));
+            lv_obj_set_style_radius(btn, CP_S(5), 0);
             lv_obj_set_style_shadow_width(btn, 0, 0);
             lv_obj_set_style_border_width(btn, 0, 0);
             lv_obj_add_event_cb(btn, Sampler_pad_event_cb, LV_EVENT_CLICKED, NULL);
@@ -1212,7 +1228,7 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
                     lv_label_set_text(padModeIndicators[pad], "");
                     lv_obj_set_style_text_font(padModeIndicators[pad], &lv_font_montserrat_10, 0);
                     lv_obj_set_style_text_color(padModeIndicators[pad], kText, 0);
-                    lv_obj_align(padModeIndicators[pad], LV_ALIGN_TOP_LEFT, 2, 1);
+                    lv_obj_align(padModeIndicators[pad], LV_ALIGN_TOP_LEFT, CP_S(2), CP_S(1));
                 }
             }
         }
@@ -1226,11 +1242,11 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
      * picture, how far it has played under it. */
     lv_obj_t * sound = lv_obj_create(mid);
     lv_obj_remove_style_all(sound);
-    lv_obj_set_height(sound, 4 * kCellH + 3 * kGap);
+    lv_obj_set_height(sound, CP_S(4 * kCellH + 3 * kGap));
     lv_obj_set_flex_grow(sound, 1);
     lv_obj_set_flex_flow(sound, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(sound, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    lv_obj_set_style_pad_row(sound, 4, 0);
+    lv_obj_set_style_pad_row(sound, CP_S(4), 0);
     lv_obj_remove_flag(sound, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t * nameRow = make_row(sound, 12);
@@ -1254,16 +1270,19 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
 
     lv_obj_t * wavePanel = lv_obj_create(sound);
     lv_obj_remove_style_all(wavePanel);
-    lv_obj_set_size(wavePanel, WAVEFORM_CANVAS_WIDTH + 6, WAVEFORM_CANVAS_HEIGHT + 6);
+    const int32_t waveH = WAVEFORM_CANVAS_HEIGHT + 6 + (4 * kCellH + 3 * kGap - 134);
+    lv_obj_set_size(wavePanel, CP_S(dW ? LV_PCT(100) : WAVEFORM_CANVAS_WIDTH + 6), CP_S(waveH));
     lv_obj_set_style_bg_color(wavePanel, kPanel, 0);
     lv_obj_set_style_bg_opa(wavePanel, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(wavePanel, 6, 0);
+    lv_obj_set_style_radius(wavePanel, CP_S(6), 0);
     lv_obj_remove_flag(wavePanel, LV_OBJ_FLAG_SCROLLABLE);
     waveformCanvas = waveform_view_create(wavePanel);
     lv_obj_center(waveformCanvas);
     lv_obj_add_event_cb(waveformCanvas, waveform_mode_click_cb, LV_EVENT_CLICKED, nullptr);
 
     scopeView = nullptr;
+    scopeW = WAVEFORM_CANVAS_WIDTH;
+    scopeH = WAVEFORM_CANVAS_HEIGHT;
     ensure_scope_view();
     scopeSourceKind = -2;
     waveformDisplayMode = WaveformDisplayMode::File;
@@ -1278,7 +1297,30 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
 
     /* The level at the right edge, in Arrange's look -- a well of segments --
      * and as tall as the picture's panel; set level with it once laid out. */
-    vuMeter = create_segment_meter(mid, WAVEFORM_CANVAS_HEIGHT + 6);
+    vuMeter = create_segment_meter(mid, waveH);
+
+    /* On a larger area the picture's canvas keeps its 150 x 70 pixels (one
+     * buffer, shared with the pad editor) and is drawn stretched over the
+     * panel; a fine one is simply made the panel's size. */
+    if (dW || dH) {
+        lv_obj_update_layout(body);
+        const int32_t pw = cp_unscale(lv_obj_get_width(wavePanel)) - 6, ph = waveH - 6;
+        lv_obj_align(waveformCanvas, LV_ALIGN_TOP_LEFT, CP_S(3), CP_S(3));
+        if (waveform_view_fine()) {
+            lv_obj_set_size(waveformCanvas, CP_S(pw), CP_S(ph));
+            // The scope over it, as large; its spectrum is 320 columns at most.
+            if (scopeView) lv_obj_delete(scopeView);
+            scopeView = nullptr;
+            scopeW = LV_MIN(pw, 320);
+            scopeH = ph;
+            ensure_scope_view();
+        } else {
+            lv_obj_set_style_transform_pivot_x(waveformCanvas, 0, 0);
+            lv_obj_set_style_transform_pivot_y(waveformCanvas, 0, 0);
+            lv_obj_set_style_transform_scale_x(waveformCanvas, 256 * pw / WAVEFORM_CANVAS_WIDTH, 0);
+            lv_obj_set_style_transform_scale_y(waveformCanvas, 256 * ph / WAVEFORM_CANVAS_HEIGHT, 0);
+        }
+    }
 
     // -- the switches, and the way into the pad --
     /* The design's key row: 28 px tall, 4 px apart, filling the width.
@@ -1286,9 +1328,9 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
      * keys are grown after it -- measured on the board, they sat 22 px tall
      * and centred at y 209 instead of filling 206..234. */
     lv_obj_t * bottom = make_row(body, 28);
-    lv_obj_set_pos(bottom, 6, SMP_Y(206));
-    lv_obj_set_width(bottom, 308);
-    lv_obj_set_style_pad_column(bottom, 4, 0);
+    lv_obj_set_pos(bottom, CP_S(6), CP_S(SMP_Y(206) + dH));
+    lv_obj_set_width(bottom, CP_S(308 + dW));
+    lv_obj_set_style_pad_column(bottom, CP_S(4), 0);
     /* Performance switches: lit (the accent) while they hold. */
     fullLevelBtn = make_button(bottom, 80, "FULL LEVEL", [](lv_event_t *) {
         auto& logic = getSamplerPadLogic();
@@ -1359,11 +1401,15 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
         }
     }, cont);
     lv_obj_set_flex_grow(editBtn, 1);
-    for (lv_obj_t * k : {fullLevelBtn, levelsBtn, editBtn}) lv_obj_set_height(k, 28);
+    for (lv_obj_t * k : {fullLevelBtn, levelsBtn, editBtn}) lv_obj_set_height(k, CP_S(28));
 
     /* The encoder: the kit, the switches, the editor -- in reading order. */
     lv_group_add_obj(g_sampler, pickKitBtn);
     lv_group_add_obj(g_sampler, kitPitchBtn);
+    lv_group_add_obj(g_sampler, waveformModeLabel);
+    crosspad_gui::nav_focus_ring(waveformModeLabel, kFocus);
+    lv_obj_set_style_outline_pad(waveformModeLabel, CP_S(1), LV_STATE_FOCUS_KEY);   // round the text, not over it
+    if (scopeView) lv_group_add_obj(g_sampler, scopeView);
     lv_group_add_obj(g_sampler, fullLevelBtn);
     lv_group_add_obj(g_sampler, levelsBtn);
     lv_group_add_obj(g_sampler, editBtn);
@@ -1378,7 +1424,7 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
         lv_area_t wave, meter;
         lv_obj_get_coords(wavePanel, &wave);
         lv_obj_get_coords(vuMeter, &meter);
-        lv_obj_set_style_translate_y(vuMeter, wave.y1 - meter.y1, 0);
+        lv_obj_set_style_translate_y(vuMeter, CP_S(wave.y1 - meter.y1), 0);
     }
 
     timerPad = lv_timer_create(check_pad_timer_cb, 50, NULL); // 50ms = 20fps
@@ -1433,8 +1479,7 @@ void sampler_panel_destroy(lv_obj_t * panel)
     crosspad::getPadManager().unregisterPadLogic("Pad editor");
     g_samplerPadEditorLogic.reset();
 
-    lv_group_delete(g_sampler); // delete the group
-    g_sampler = NULL;           // freed: never hand it out again
+    crosspad_gui::nav_group_close(g_sampler);
     lv_subject_deinit(&s_pad_sampler);
     lv_subject_deinit(&s_kit_name);
     lv_subject_deinit(&s_audio_idx);
@@ -1472,7 +1517,6 @@ void sampler_panel_destroy(lv_obj_t * panel)
     vuMeter = nullptr;
     scopeSourceKind = -2;
     timerPad = nullptr;
-    g_sampler = nullptr;
     /* On the top layer, not in the panel: it would outlive it. */
     if (g_saveConfirmDialog) ui_modal_confirm_dismiss(g_saveConfirmDialog, false);
 
@@ -1491,10 +1535,6 @@ void sampler_panel_destroy(lv_obj_t * panel)
 
     auto* statusPtr = crosspad::getPlatformServices().status;
     if (statusPtr) statusPtr->keypadDirty = true; // refresh the keypad RGB
-
-    lv_indev_t * navEncoder = crosspad_gui::getGuiPlatform().getNavigationEncoder();
-    // The caller restores the encoder group.
-    (void)navEncoder;
 }
 
 // ── Accessors for shared logic objects ──────────────────────────────────
