@@ -560,9 +560,13 @@ static void save_choice_cb(int index, void *) {
             kit->pads[i].dirty = false;
             kit->pads[i].dirtyModified = false;
         }
-        // Discard: reload the kit from storage.
+        // Discard: the kit as the card has it, and the engine with it.
         auto* kitMgr = crosspad::getKitManager();
-        if (index == 1 && kitMgr) kitMgr->loadKit(*kit);
+        if (index == 1 && kitMgr) {
+            kit->parsed = false;   // loadKit() reads only a kit that is not
+            kitMgr->loadKit(*kit);
+            kit_load_task_start(false);
+        }
     }
     lv_async_call(close_sampler_async, nullptr);
 }

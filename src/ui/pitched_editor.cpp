@@ -495,6 +495,7 @@ void unsavedModalCb(bool save, void*) {
         auto* mgr = crosspad::getKitManager();
         KitInfo* kit = currentKit();
         if (mgr && kit) {
+            kit->parsed = false;   // loadKit() reads only a kit that is not
             mgr->loadKit(*kit);
             kit->instrument.dirty = false;
             for (int i = 0; i < KIT_PADS; ++i) kit->pads[i].dirtyModified = false;

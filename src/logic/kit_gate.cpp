@@ -262,20 +262,27 @@ bool kit_gate_previous_screen() {
     return true;
 }
 
+/// The way is free for an app: a selector still up goes, and what waited behind
+/// it is not started. Left under the app it kept its place on the back stack
+/// and ate a click of the power button.
+static bool launch() {
+    if (selector_is_up()) s_overlay->destroyApp();
+    kit_gate_reset();
+    return true;
+}
+
 bool kit_gate_pre_launch(crosspad_gui::ILvglApp* app, lv_obj_t* app_container) {
     /* "Kits" in the launcher is the same selector as an app of its own: it
      * needs no kit, but it lists the same vector. */
     const bool kits = strcmp(app->getName(), "KitSelector") == 0;
-    if (!kits && !app_requires_kit(app->getName())) {
-        return true;
-    }
+    if (!kits && !app_requires_kit(app->getName())) return launch();
 
     auto* currentKit = crosspad::getKitManager()
                        ? crosspad::getKitManager()->getCurrentKit()
                        : nullptr;
     if (!kits && (currentKit != nullptr || (s_host.kitElsewhere && s_host.kitElsewhere()))) {
         screen_visited(ScreenTok{static_cast<App*>(app), false});
-        return true;
+        return launch();
     }
 
     /* The gate says why in the log (APP_LIST's running=- alone cannot). The
@@ -291,7 +298,7 @@ bool kit_gate_pre_launch(crosspad_gui::ILvglApp* app, lv_obj_t* app_container) {
     if (kits) {
         if (scanning) gate_log("scanning");
         if (toast) ui_toast_show(toast);
-        return !scanning;
+        return !scanning && launch();
     }
     /* A kit already on its way (a pick or a KIT_LOAD still loading) is the
      * same answer as a scan. A selector that is up stays as it is: a second
