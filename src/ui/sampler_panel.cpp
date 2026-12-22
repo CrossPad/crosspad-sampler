@@ -111,8 +111,7 @@ static void style_button(lv_obj_t * b, int32_t w, int32_t h)
     /* On the button, not the label: the label takes it, so a lit switch reads
      * dark on the accent. */
     lv_obj_set_style_text_color(b, kText, 0);
-    lv_obj_set_style_outline_color(b, kFocus, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_width(b, CP_S(2), LV_STATE_FOCUS_KEY);
+    crosspad_gui::nav_focus_ring(b, kFocus);
 }
 
 static lv_obj_t * make_button(lv_obj_t * parent, int32_t w, const char * text, lv_event_cb_t cb, void * ud = nullptr)
@@ -657,6 +656,7 @@ static void ensure_scope_view() {
     lv_obj_add_flag(scopeView, LV_OBJ_FLAG_HIDDEN);
     scope_view_set_active(scopeView, false);
     lv_obj_add_event_cb(scopeView, waveform_mode_click_cb, LV_EVENT_CLICKED, nullptr);
+    crosspad_gui::nav_focus_ring(scopeView, kFocus);
 }
 
 static void apply_waveform_display_mode() {
@@ -664,6 +664,11 @@ static void apply_waveform_display_mode() {
 
     const bool showScope = waveformDisplayMode != WaveformDisplayMode::File
                         && scopeSourceKind >= 0;
+    /* The encoder steps the modes on FILE, and on the scope that takes its
+     * place: whichever is shown keeps the focus the other had. */
+    lv_obj_t* focused = g_sampler ? lv_group_get_focused(g_sampler) : nullptr;
+    const bool stepping = focused && (focused == waveformModeLabel || focused == scopeView);
+    if (stepping && !lv_obj_get_group(scopeView)) lv_group_add_obj(g_sampler, scopeView);
     scope_view_set_active(scopeView, false);
     if (showScope) {
         scope_view_set_mode(scopeView,
@@ -690,6 +695,7 @@ static void apply_waveform_display_mode() {
             lv_obj_clear_flag(waveformModeLabel, LV_OBJ_FLAG_HIDDEN);
         }
     }
+    if (stepping) lv_group_focus_obj(showScope ? scopeView : waveformModeLabel);
 }
 
 static void waveform_mode_click_cb(lv_event_t*) {
@@ -1401,6 +1407,8 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
     /* The encoder: the kit, the switches, the editor -- in reading order. */
     lv_group_add_obj(g_sampler, pickKitBtn);
     lv_group_add_obj(g_sampler, kitPitchBtn);
+    lv_group_add_obj(g_sampler, waveformModeLabel);
+    if (scopeView) lv_group_add_obj(g_sampler, scopeView);
     lv_group_add_obj(g_sampler, fullLevelBtn);
     lv_group_add_obj(g_sampler, levelsBtn);
     lv_group_add_obj(g_sampler, editBtn);

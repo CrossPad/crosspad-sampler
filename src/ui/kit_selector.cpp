@@ -1424,6 +1424,7 @@ void type_focus_cb(lv_event_t* e) {
 /// Still on the list, no longer turning it: the long press let go of it.
 void leave_list(void*) {
     if (!s_group || lv_group_get_focused(s_group) != s_list || lv_group_get_editing(s_group)) return;
+    lv_indev_wait_release(crosspad_gui::nav_encoder());   // still held: letting go would click the type
     focus_type(nullptr);
 }
 
