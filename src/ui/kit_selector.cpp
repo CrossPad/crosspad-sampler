@@ -91,7 +91,11 @@ const lv_color_t kRed   = lv_color_hex(0xFF5C5C);
 /* The 200 px under the 40 px top bar: the context row (4..26), the list and
  * the six type keys (30..166), LOAD and EDIT (170..198). */
 constexpr int32_t kRows    = 5;      ///< on the 200 px design
-constexpr int32_t kMaxRows = 12;
+#ifdef ESP_PLATFORM
+constexpr int32_t kMaxRows = kRows;
+#else
+constexpr int32_t kMaxRows = 12;     ///< a taller panel shows more
+#endif
 constexpr int32_t kRowH    = 27;
 constexpr int32_t kDesignW = 320;
 constexpr int32_t kDesignH = 200;
@@ -1463,19 +1467,17 @@ void list_press_cb(lv_event_t* e) {
         lv_point_t v;
         lv_indev_get_vect(in, &v);
         s_dragAcc += v.y;
-        while (s_dragAcc >= kRowH)  { s_dragAcc -= kRowH; step(-1); s_dragged = true; }
-        while (s_dragAcc <= -kRowH) { s_dragAcc += kRowH; step(1);  s_dragged = true; }
+        const int32_t rowH = CP_S(kRowH);
+        while (s_dragAcc >= rowH)  { s_dragAcc -= rowH; step(-1); s_dragged = true; }
+        while (s_dragAcc <= -rowH) { s_dragAcc += rowH; step(1);  s_dragged = true; }
         return;
     }
     if (code != LV_EVENT_CLICKED) return;
     if (!pointer) { do_load(); return; }
     if (s_dragged) return;
-    lv_point_t p;
-    lv_indev_get_point(in, &p);
-    lv_area_t a;
-    lv_obj_get_coords(s_list, &a);
-    const int j = (int)((p.y - a.y1) / kRowH);
-    if (j < 0 || j >= s_rows) return;
+    const int32_t y = cp_touch_in(s_list).y;
+    const int j = (int)(y / kRowH);
+    if (y < 0 || j >= s_rows) return;
     const uint16_t idx = (uint16_t)(s_off[s_type] + j);
     if (idx >= s_items[s_type].size()) return;
     if (idx == s_sel[s_type]) { do_load(); return; }
