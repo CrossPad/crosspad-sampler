@@ -1067,6 +1067,56 @@ static SamplerPadLogic g_samplerPadLogic;
 static PadColorManager g_padColorManager;
 static KitOrchestrator g_kitOrchestrator;
 
+/// Where the panel is, for a computer that shows it (crosspad-gui twin/place.h).
+static void place(crosspad_gui::Place& p)
+{
+    using Levels = SamplerPadLogic::Levels;
+    enum Editor { None, OfPads, OfPitch };
+    auto& logic = getSamplerPadLogic();
+    int pad = lv_subject_get_int(&s_pad_sampler) - 1, view = (int)waveformDisplayMode;
+    int levels = (int)logic.levels(), source = logic.sixteenLevelsSource();
+    bool full = logic.fullLevel(), asking = g_saveConfirmDialog != NULL;
+    int editor = pad_editor_is_open() ? OfPads : pitched_editor_is_open() ? OfPitch : None;
+    p.num(pad, -1, KIT_PADS - 1);
+    p.num(view, 0, (int)WaveformDisplayMode::Spectrum);
+    p.flag(full);
+    p.num(levels, 0, (int)Levels::Pitch);
+    p.num(source, 0, KIT_PADS - 1);
+    p.flag(asking);
+    p.num(editor, None, OfPitch);
+    if (editor == OfPads) {
+        const PadEditorPlace at(p);
+        if (!p.arrived()) return;
+        if (pitched_editor_is_open()) pitched_editor_destroy();
+        lv_subject_set_int(&s_pad_sampler, at.pad + 1);
+        if (!pad_editor_is_open()) pad_editor_create(g_parentContainer, nullptr);
+        at.show(p);
+    } else if (editor == OfPitch) {
+        const PitchedEditorPlace at(p);
+        if (!p.arrived()) return;
+        pad_editor_close();
+        if (!pitched_editor_is_open()) pitched_editor_create(g_parentContainer);
+        at.show(p);
+    } else {
+        if (!p.arrived()) return;
+        pad_editor_close();
+        pitched_editor_destroy();
+    }
+    lv_subject_set_int(&s_pad_sampler, pad + 1);
+    logic.setFullLevel(full);
+    if ((int)logic.levels() != levels || logic.sixteenLevelsSource() != source) logic.setLevels((Levels)levels, (uint8_t)source);
+    perf_modes_sync();
+    if (view != (int)waveformDisplayMode) {
+        sync_engine_view();
+        waveformDisplayMode = (WaveformDisplayMode)view;
+        apply_waveform_display_mode();
+    }
+    if (asking != (g_saveConfirmDialog != NULL)) {
+        if (!asking) ui_modal_confirm_dismiss(g_saveConfirmDialog, false);
+        else if (!sampler_panel_confirm_exit()) p.later();       // the edits are on their way
+    }
+}
+
 lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
 {
     s_on_back = onBack;
@@ -1445,6 +1495,7 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
         lv_subject_copy_string(&s_kit_name, "No Kit");
     }
     kit_pitch_show();
+    crosspad_gui::Place::set(place);
 
     return cont;
 }
@@ -1469,6 +1520,7 @@ void sampler_panel_set_covered(bool covered)
 void sampler_panel_destroy(lv_obj_t * panel)
 {
     appIsDestroying = true;
+    crosspad_gui::Place::clear(place);
     /* Before the group goes: the dialogs give the encoder back to it. */
     kit_convert_dialog_close();
 

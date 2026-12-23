@@ -54,6 +54,7 @@
 #include <crosspad/song/ISongEngine.hpp>
 #include <crosspad-gui/crosspad_gui.h>
 #include <crosspad-gui/widgets/gui_helpers.h>
+#include <crosspad-gui/twin/place.h>
 
 #include "crosspad-sampler/port/SamplerRtos.hpp"
 
@@ -1601,6 +1602,31 @@ void tick_cb(lv_timer_t*) {
     else if (progress != s_shown.progress) { s_shown.progress = progress; paint_load(); }
 }
 
+/// Where this browser is, for a computer that shows it (crosspad-gui twin/place.h).
+void place(crosspad_gui::Place& p) {
+    int type = s_type, card = !s_card ? 0 : s_delArmed ? 2 : 1, field = s_typing ? (int)s_typeField + 1 : 0;
+    std::string group = s_pitchGroup, typed = s_typeArea ? lv_textarea_get_text(s_typeArea) : "";
+    int sel = s_sel[s_type], off = s_off[s_type];
+    p.num(type, 0, kTypes - 1);
+    p.text(group);
+    p.num(sel, 0, 0xFFFF); p.num(off, 0, 0xFFFF);
+    p.num(card, 0, 2); p.num(field, 0, kFields);
+    p.text(typed);
+    if (!p.arrived()) return;
+    card_close();
+    if (group != s_pitchGroup) open_group(group);
+    if (type != s_type) select_type((uint8_t)type);
+    if (type != s_type || (size_t)sel >= std::max<size_t>(1, s_items[type].size())) return p.later();
+    s_sel[type] = (uint16_t)sel;
+    s_off[type] = (uint16_t)off;
+    moved();
+    s_previewDue = false;
+    if (card) open_card();
+    if (card == 2) delete_cb(nullptr);
+    if (field) type_field((Field)(field - 1));
+    if (s_typeArea) lv_textarea_set_text(s_typeArea, typed.c_str());
+}
+
 void reset_state();
 void overlay_deleted_cb(lv_event_t* e) {
     if (lv_event_get_target_obj(e) == s_overlay) reset_state();
@@ -1764,6 +1790,7 @@ lv_obj_t* kit_selector_create(const KitSelectorConfig& config) {
     lv_group_set_editing(s_group, true);
     moved();
     s_previewDue = false;   // opening the browser plays nothing
+    crosspad_gui::Place::set(place);
     return root;
 }
 
@@ -1773,6 +1800,7 @@ namespace {
  * LV_EVENT_DELETE fallback, so a host that drops the tree without calling
  * kit_selector_destroy cannot leave the timer writing into freed memory. */
 void reset_state() {
+    crosspad_gui::Place::clear(place);
     preview_stop();
     if (s_padLogicPushed) {
         crosspad::getPadManager().popPadLogic();

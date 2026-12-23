@@ -51,6 +51,8 @@ public:
     /// was hit yet) and paints the pads for it; switching between velocity
     /// and pitch keeps the source; off restores the kit's colours.
     void setLevels(Levels mode) override;
+    /// ... of pad @p source, whatever was hit last.
+    void setLevels(Levels mode, uint8_t source) { lastPad_ = source; levels_ = Levels::Off; setLevels(mode); }
     Levels levels() const override { return levels_; }
     uint8_t levelsSource() const override { return levelsSource_; }
     bool sixteenLevels() const { return levels_ != Levels::Off; }

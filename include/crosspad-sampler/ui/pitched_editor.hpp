@@ -4,6 +4,7 @@
 #ifdef USE_LVGL
 
 #include <lvgl.h>
+#include "crosspad-gui/components/file_explorer.h"
 
 namespace crosspad_sampler {
 
@@ -20,6 +21,16 @@ lv_obj_t* pitched_editor_create(lv_obj_t* parent);
 
 /// Tear the editor down. Safe when nothing is open.
 void pitched_editor_destroy();
+bool pitched_editor_is_open();
+
+/// The editor as a part of the panel's place (crosspad-gui twin/place.h).
+struct PitchedEditorPlace {
+    explicit PitchedEditorPlace(crosspad_gui::Place& p);
+    void show(crosspad_gui::Place& p) const;
+
+    int tab, zone, step;
+    crosspad_gui::FileExplorerPlace files;
+};
 
 } // namespace crosspad_sampler
 
