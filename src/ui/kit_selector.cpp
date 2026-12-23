@@ -59,6 +59,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -566,6 +567,21 @@ void build_items() {
             } else {
                 s_items[Kits].push_back(it);
             }
+        }
+        /* By name, not in the order the card gives its folders: a view of this
+         * CrossPad on a computer has the same files in another order, and a
+         * touch replayed there has to meet the same row. */
+        for (auto& list : s_items) {
+            std::sort(list.begin(), list.end(), [](const Item& a, const Item& b) {
+                if ((a.kind == Kind::NewKit) != (b.kind == Kind::NewKit)) return a.kind == Kind::NewKit;
+                const auto less = [](const std::string& x, const std::string& y) {
+                    return std::lexicographical_compare(x.begin(), x.end(), y.begin(), y.end(), [](char p, char q) {
+                        return std::tolower((unsigned char)p) < std::tolower((unsigned char)q);
+                    });
+                };
+                if (less(a.name, b.name)) return true;
+                return !less(b.name, a.name) && a.path < b.path;
+            });
         }
     }
     if (!picking()) {
@@ -1807,6 +1823,7 @@ void kit_selector_refresh(lv_obj_t* selector) {
     if (selector != s_overlay || !s_overlay) return;
     s_peekPath.clear();
     s_peekKit.reset();
+    if (crosspad::ISongEngine* se = songs(); se && !picking()) s_songs = se->projects();
     build_items();
     moved();
 }
