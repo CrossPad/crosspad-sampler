@@ -1,17 +1,18 @@
 {
   "name": "Sampler",
   "id": "sampler",
-  "version": "0.29.0",
+  "version": "0.30.0",
   "description": "Sample player with 16 pads, waveform editing, kit management",
   "category": "music",
   "icon": "audio.png",
   "component_path": "components/crosspad-sampler",
   "platforms": ["esp-idf", "arduino"],
   "requires": {
-    "crosspad-core": ">=2.56.0,<3.0.0",
-    "crosspad-gui": ">=2.25.0,<3.0.0"
+    "crosspad-core": ">=2.65.0,<3.0.0",
+    "crosspad-gui": ">=2.26.0,<3.0.0"
   },
   "changelog": [
+    "0.30.0: says where in it the CrossPad is (crosspad-gui twin/place.h), so a computer that follows the CrossPad (CrossPad --follow) and comes late, or missed something, goes to the same page, tool and selection. Nothing changes on the CrossPad; needs crosspad-gui 2.26 and crosspad-core 2.65.",
     "0.29.0: its lengths go through crosspad-gui's UI scale (CP_S / cp_unscale), so the PC simulator draws it at its window's own resolution (--hires); it fills an area larger than 320x200; nothing changes at 320x240. Requires gui 2.25.",
     "0.28.0: opened on a kit track's sound -- Arrange's Kit edit, the seq view's EDIT -- BACK (after the save question, if there is one) goes back to the screen that sent it, not to the kit browser.",
     "0.27.0: a pad can play the drum synthesizer instead of a sample -- an analog-style voice (oscillator with a pitch drop, noise through a filter, a decay on each) with KICK, SNARE, CH, OH, TOM and CLAP to start from. The file button on a pad with no sample, or held on any pad, asks: a sample or the drum synth. On a synth pad it opens the synth's window: the preset, WAVE, TONE, LVL, DEC, SWP (the pitch drop) and S.DEC, DRV, NOISE, N.DEC, the filter (LP/BP/HP), CUT, RES, CLAPS and GAP, turned with the encoder and heard on the next hit; USE SAMPLE goes back to the pad's samples, which it kept. VOL, PAN, PITCH, CHOKE and the mode work as for a sample, COPY copies a synth pad, PLAY hits it. Saved in kit.json (\"source\": \"synth\" and a \"synth\" block). Requires core 2.56.",
