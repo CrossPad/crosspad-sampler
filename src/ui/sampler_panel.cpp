@@ -342,6 +342,9 @@ static bool g_prevNoteOffOnRelease = false; // store previous global setting to 
 static const int notes[] = {13, 14, 15, 16, 9, 10, 11, 12, 5, 6, 7, 8, 1, 2, 3, 4};
 #define NOTES_MAX_QUEUE_LEN 100
 
+/// What the name and the wave show; none again with every new screen.
+static uint8_t lastDisplayedPad = 0;
+static uint8_t lastDisplayedSampleIdx = 255;
 static int s_selectedPad = -1;   // outlined on the grid, 0-based; -1 none
 
 /// What each pad's button shows, so the poll repaints a pad when its colour
@@ -897,8 +900,6 @@ static void check_pad_timer_cb(lv_timer_t * timer) {
 
     uint8_t pad = lv_subject_get_int(&s_pad_sampler);
     if ((int)pad - 1 != s_selectedPad) show_selected_pad((int)pad - 1);
-    static uint8_t lastDisplayedPad = 0; // Track which pad was last displayed
-    static uint8_t lastDisplayedSampleIdx = 255; // Track last sample index displayed
 
     // A waveform the loader was asked for: redraw as soon as it is cached.
     // The cache generation, not a shared flag — the pad editor draws from the
@@ -1304,6 +1305,8 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
     static char audio_name[32];
     static char audio_name_prev[32];
     lv_subject_init_int(&s_audio_idx, 0);
+    lastDisplayedPad = 0;
+    lastDisplayedSampleIdx = 255;
     lv_subject_init_string(&s_audio_name, audio_name, audio_name_prev, 32, "Press any pad");
     lv_label_bind_text(fileLabel, &s_audio_name, NULL);
     lv_obj_set_style_text_font(fileLabel, &lv_font_montserrat_10, 0);
