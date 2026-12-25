@@ -36,6 +36,7 @@
 
 #include <crosspad-gui/components/kit_loader.h>
 #include <crosspad-gui/components/status_bar.h>
+#include <crosspad-gui/twin/app_feed.h>
 #include <lvgl.h>
 
 #include <memory>
@@ -258,6 +259,9 @@ static void progress_poll_timer_cb(lv_timer_t* timer) {
         crosspad_gui::statusbar_process_loader_status(100, true, false, "Kit loaded");
         crosspad_gui::kit_loader_done(static_cast<uint8_t>(s_padsDone.load(std::memory_order_relaxed)),
                                       static_cast<uint8_t>(s_padsTotal.load(std::memory_order_relaxed)));
+    } else if (crosspad_gui::app_feed::following()) {      // this copy's trouble, not the CrossPad's
+        crosspad_gui::statusbar_set_loading(-1);
+        crosspad_gui::kit_loader_hide();
     } else {
         crosspad_gui::statusbar_process_loader_status(100, true, true, s_error);
     }

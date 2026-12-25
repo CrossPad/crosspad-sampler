@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <lvgl.h>
 #include "crosspad-gui/app/ILvglApp.h"
+#include "crosspad-gui/components/file_explorer.h"
 
 namespace crosspad_sampler {
 
@@ -25,6 +26,20 @@ void pad_editor_destroy(lv_obj_t* editor);
 /// @param editor  The lv_obj_t returned by pad_editor_create().
 /// @param padIdx  New pad index to display (0-15).
 void pad_editor_set_pad(lv_obj_t* editor, uint8_t padIdx);
+
+bool pad_editor_is_open();
+void pad_editor_close();
+
+/// The editor as a part of the panel's place (crosspad-gui twin/place.h).
+struct PadEditorPlace {
+    explicit PadEditorPlace(crosspad_gui::Place& p);
+    /// The open editor goes there.
+    void show(crosspad_gui::Place& p) const;
+
+    int pad, start, end, window, from, to;
+    bool copying, del, rec;
+    crosspad_gui::FileExplorerPlace files;
+};
 
 } // namespace crosspad_sampler
 

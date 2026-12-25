@@ -1,12 +1,12 @@
 {
     "name": "crosspad-sampler",
-    "version": "0.29.0",
+    "version": "0.30.0",
     "license": "GPL-3.0-or-later",
     "description": "CrossPad Sampler Application — shared LVGL GUI and business logic",
     "keywords": ["crosspad", "sampler", "lvgl", "pad"],
     "dependencies": {
-        "crosspad-core": ">=2.56.0,<3.0.0",
-        "crosspad-gui": ">=2.25.0,<3.0.0"
+        "crosspad-core": ">=2.65.0,<3.0.0",
+        "crosspad-gui": ">=2.26.0,<3.0.0"
     },
     "build": {
         "appLibrary": true

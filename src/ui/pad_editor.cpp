@@ -169,6 +169,8 @@ lv_obj_t* s_endBtn = nullptr;
 lv_obj_t* s_loopBtn = nullptr;
 lv_obj_t* s_delBtn = nullptr;
 lv_obj_t* s_overlay = nullptr;
+enum class Window : uint8_t { None, Source, Synth, Copy };
+Window s_window = Window::None;            // which one s_overlay is
 lv_timer_t* s_timer = nullptr;
 lv_group_t* s_group = nullptr;
 lv_group_t* s_overlayGroup = nullptr;
@@ -1132,10 +1134,12 @@ void close_overlay()
     crosspad_gui::nav_group_close(s_overlayGroup);
     lv_obj_delete_async(s_overlay);
     s_overlay = nullptr;
+    s_window = Window::None;
 }
 
-void open_overlay(const char* title)
+void open_overlay(const char* title, Window what)
 {
+    s_window = what;
     s_overlay = lv_obj_create(s_cont);
     lv_obj_remove_style_all(s_overlay);
     lv_obj_set_size(s_overlay, LV_PCT(100), LV_PCT(100));
@@ -1176,7 +1180,7 @@ void ask_copy(int to)
     s_copyTo = to;
     char title[48];
     std::snprintf(title, sizeof(title), "Copy PAD %d onto PAD %d?", s_copyFrom + 1, to + 1);
-    open_overlay(title);
+    open_overlay(title, Window::Copy);
     lv_obj_t* hint = lv_label_create(s_overlay);
     lv_obj_set_style_text_font(hint, &lv_font_montserrat_10, 0);
     lv_obj_set_style_text_color(hint, kDim, 0);
@@ -1377,7 +1381,7 @@ void open_synth()
     stop_loop();
     char title[40];
     std::snprintf(title, sizeof(title), "DRUM SYNTH  PAD %d", s_pad + 1);
-    open_overlay(title);
+    open_overlay(title, Window::Synth);
     static const SynthField kRows[4][4] = {
         {SfPreset, SfWave, SfTone, SfLevel},
         {SfDecay, SfPitch, SfPitchDecay, SfDrive},
@@ -1416,7 +1420,7 @@ void open_source_menu()
     if (!p || s_overlay) return;
     char title[40];
     std::snprintf(title, sizeof(title), "PAD %d plays ...", s_pad + 1);
-    open_overlay(title);
+    open_overlay(title, Window::Source);
     overlay_item(LV_SYMBOL_DIRECTORY " A sample", [](lv_event_t*) {
         const int idx = s_pad;
         close_overlay();
@@ -2001,6 +2005,7 @@ void destroy_cb(lv_event_t*)
     s_meter = s_meterText = s_meterBar[0] = s_meterBar[1] = nullptr;
     s_volBtn = s_panBtn = s_pitchBtn = s_hpBtn = s_lpBtn = s_chokeBtn = s_modeBtn = nullptr;
     s_startBtn = s_endBtn = s_loopBtn = s_delBtn = s_overlay = nullptr;
+    s_window = Window::None;
     for (auto& b : s_synthBtns) b = nullptr;
     /* A synth value turned just before leaving: heard, not dropped. */
     if (s_synthMoved && s_pad >= 0) {
@@ -2222,6 +2227,49 @@ lv_obj_t* pad_editor_create(lv_obj_t* parent, crosspad_gui::ILvglApp* app)
     s_backToken = crosspad_gui::ui_back_push(back_cb, nullptr);
     return s_cont;
 }
+
+PadEditorPlace::PadEditorPlace(crosspad_gui::Place& p) : files(p)
+{
+    pad = s_pad; start = (int)s_editStart; end = (int)s_editEnd; window = (int)s_window;
+    from = s_copyFrom; to = s_copyTo;
+    copying = s_copying; del = s_delArmed; rec = s_recArm;
+    p.num(pad, -1, KIT_PADS - 1);
+    p.num(start, 0, 2); p.num(end, 0, 2);
+    p.num(window, 0, 3);
+    p.num(from, -1, KIT_PADS - 1); p.num(to, -1, KIT_PADS - 1);
+    p.flag(copying); p.flag(del); p.flag(rec);
+}
+
+void PadEditorPlace::show(crosspad_gui::Place& p) const
+{
+    if (!s_cont) return;
+    if ((int)s_window != window) close_overlay();
+    if (s_pad != pad) open_pad(pad);
+    s_copying = copying; s_copyFrom = from; s_copyTo = to;
+    s_delArmed = del;
+    rec_arm(rec);
+    const bool zoomed = s_editStart == Edit::Fine || s_editEnd == Edit::Fine;
+    s_editStart = (Edit)start; s_editEnd = (Edit)end;
+    if (s_editStart == Edit::Fine || s_editEnd == Edit::Fine) {
+        if (!s_frames) p.later();                // the picture first: its length is not known yet
+        const uint32_t m = (s_editStart == Edit::Fine) != reversed() ? s_start : s_end;
+        request_view(m > kZoomFrames ? m - kZoomFrames : 0, std::min(s_frames, m + kZoomFrames));
+    } else if (zoomed) {
+        request_view(0, 0);
+    }
+    show_pad();
+    show_marker_labels();
+    show_info();
+    if (s_window == Window::None) {
+        if (window == (int)Window::Source) open_source_menu();
+        else if (window == (int)Window::Synth) open_synth();
+        else if (window == (int)Window::Copy) ask_copy(to);
+    }
+    files.show(p, open_browser);
+}
+
+bool pad_editor_is_open() { return s_cont != nullptr; }
+void pad_editor_close() { if (s_cont) lv_obj_delete(s_cont); }
 
 void pad_editor_destroy(lv_obj_t* editor)
 {

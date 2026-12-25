@@ -15,6 +15,7 @@
 #include <crosspad-gui/components/mode_overlay.h>
 #include <crosspad-gui/components/status_bar.h>
 #include <crosspad-gui/components/ui_toast.h>
+#include <crosspad-gui/twin/place.h>
 // The App class differs by platform but not by shape: the PC one derives from
 // crosspad_gui::AppBase<App> just as the device one does.
 #if __has_include("pc_stubs/PcApp.hpp")
@@ -218,6 +219,23 @@ GateKitPicker::PickedFn GateKitPicker::s_picked = nullptr;
 void* GateKitPicker::s_pickedCtx = nullptr;
 GateKitPicker s_kitPicker;
 
+/// The selector as a computer that shows this CrossPad opens it: @p under
+/// waits behind it, as it does there.
+bool open_as_there(const char* under) {
+    auto& orch = crosspad_gui::AppOrchestrator::getInstance();
+    lv_obj_t* container = app_container();
+    if (!container || selector_is_up()) return false;
+    if (auto* running = orch.getForegroundApp()) running->destroyApp();
+    orch.setRunningApp(nullptr);
+    s_pendingLaunch = nullptr;
+    for (const auto& a : orch.getApps())
+        if (a && !strcmp(a->getName(), under)) s_pendingLaunch = static_cast<App*>(a.get());
+    s_shouldLaunch = false;
+    show_overlay(container);
+    return true;
+}
+const char* waiting() { return s_pendingLaunch ? s_pendingLaunch->getName() : ""; }
+
 } // namespace
 
 void kit_gate_install(const KitGateHost& host, KitSelectorAppCallbacks& cb) {
@@ -227,6 +245,7 @@ void kit_gate_install(const KitGateHost& host, KitSelectorAppCallbacks& cb) {
     cb.openSelector        = open_selector;
     cb.openSelectorForBack = open_selector_for_back;
     crosspad::getPlatformServices().kitPicker = &s_kitPicker;
+    crosspad_gui::Place::setOpener("Kit selector", open_as_there, waiting);
 }
 
 /* One rule: go to the most recent screen that is not the one showing. From the

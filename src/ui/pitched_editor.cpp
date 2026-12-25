@@ -565,8 +565,7 @@ void browseLoadCb(lv_event_t* e) {
     showZoneWaveform(s_zoneSel);
 }
 
-void browseCb(lv_event_t*) {
-    if (s_tab != 1) setTab(1);
+void openExplorer() {
     // The kit's own directory, not the kits root: a zone is almost always
     // replaced by another take sitting beside the ones already in the kit, and
     // "Go back..." reaches the rest of the card in one step.
@@ -577,6 +576,20 @@ void browseCb(lv_event_t*) {
         if (slash != std::string::npos && slash > 0) start = kit->path.substr(0, slash);
     }
     lv_CreateFileExplorer(s_cont, FILTER_AUDIO, start, browseLoadCb, nullptr);
+}
+
+void browseCb(lv_event_t*) {
+    if (s_tab != 1) setTab(1);
+    openExplorer();
+}
+
+/// A loop point's turn moves by this step.
+void setStep(int idx) {
+    s_stepIdx = idx;
+    lv_obj_t* label = s_stepBtn ? lv_obj_get_child(s_stepBtn, 0) : nullptr;
+    if (label) lv_label_set_text_fmt(label, "x%d", kStepMultipliers[idx]);
+    lv_spinbox_set_step(s_startSpin, kStepMultipliers[idx]);
+    lv_spinbox_set_step(s_endSpin, kStepMultipliers[idx]);
 }
 
 // ── Periodic refresh ────────────────────────────────────────────────────
@@ -971,6 +984,24 @@ lv_obj_t* pitched_editor_create(lv_obj_t* parent) {
 
 void pitched_editor_destroy() {
     if (s_cont) lv_obj_delete_async(s_cont);
+}
+
+bool pitched_editor_is_open() { return s_cont != nullptr; }
+
+PitchedEditorPlace::PitchedEditorPlace(crosspad_gui::Place& p) : tab(s_tab), zone(s_zoneSel), step(s_stepIdx), files(p) {
+    p.num(tab, 0, 1);
+    p.num(zone, 0, 255);
+    p.num(step, 0, kStepCount - 1);
+}
+
+void PitchedEditorPlace::show(crosspad_gui::Place& p) const {
+    KitInfo* kit = currentKit();
+    if (!s_cont || !kit) return;
+    if (zone > (int)kit->instrument.zones.size()) return p.later();
+    s_zoneSel = zone;
+    setStep(step);
+    setTab(tab);
+    files.show(p, openExplorer);
 }
 
 } // namespace crosspad_sampler
