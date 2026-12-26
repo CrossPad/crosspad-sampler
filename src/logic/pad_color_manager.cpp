@@ -2,6 +2,7 @@
 #include "crosspad-sampler/logic/pad_color_manager.hpp"
 #include "crosspad-sampler/SamplerConfig.hpp"
 #include "crosspad-sampler/SamplerPlatformCallbacks.hpp"
+#include "crosspad-sampler/ui/sampler_panel.hpp"   // getSamplerPadLogic()
 
 #include "crosspad/pad/PadManager.hpp"
 #include "crosspad/kit/IKitManager.hpp"
@@ -60,6 +61,10 @@ uint32_t PadColorManager::shownColor(uint8_t padIdx, uint32_t kitColor) const {
     // sample there lights without waiting for a kit load to say so.
     crosspad::IKitManager* km = crosspad::getKitManager();
     const crosspad::KitInfo* kit = km ? km->getCurrentKit() : nullptr;
+    /* An effect: a quarter bright while off, full while on. */
+    if (kit && kit->parsed && kit->playsOnSampler() && kit->pads[padIdx].fx.any()) {
+        return getSamplerPadLogic().fxOn(padIdx) ? kitColor : (kitColor >> 2) & 0x3F3F3F;
+    }
     if (kit && kit->parsed && kit->engine != crosspad::KitEngine::Pitched &&
         kit->pads[padIdx].sampleCount == 0 && !kit->pads[padIdx].synth) {
         return kEmptyColor;

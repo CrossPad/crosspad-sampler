@@ -826,8 +826,17 @@ static void check_pad_timer_cb(lv_timer_t * timer) {
     lastKit = kit;
     if (kit) {
         for (uint8_t n = 0; n < 16; ++n) {
-            uint8_t mode = kit->pads[n].playbackMode; // 0=one shot, 1=hold, 2=loop
+            // 0=one shot, 1=hold, 2=loop; an effect pad says which effect instead
+            const crosspad::PadFxType fx = kit->pads[n].fx.type;
+            const uint8_t mode = fx != crosspad::PadFxType::None ? 0x80 | static_cast<uint8_t>(fx)
+                                                                 : kit->pads[n].playbackMode;
             if (mode != lastPlaybackMode[n] && padModeIndicators[n]) {
+                /* The mode's one letter sits beside the number; an effect's name is as
+                 * wide as the pad and goes above it, into the button's padding. */
+                const bool isFx = fx != crosspad::PadFxType::None;
+                lv_obj_align(padModeIndicators[n], isFx ? LV_ALIGN_TOP_MID : LV_ALIGN_TOP_LEFT, isFx ? 0 : CP_S(2),
+                             isFx ? -lv_obj_get_style_pad_top(lv_obj_get_parent(padModeIndicators[n]), LV_PART_MAIN)
+                                  : CP_S(1));
                 switch (mode) {
                     case 0: // One Shot (default, no indicator)
                         lv_label_set_text(padModeIndicators[n], "");
@@ -841,12 +850,13 @@ static void check_pad_timer_cb(lv_timer_t * timer) {
                         lv_obj_set_style_text_color(padModeIndicators[n], kAccent, 0);
                         break;
                     default:
-                        lv_label_set_text(padModeIndicators[n], "");
+                        lv_label_set_text(padModeIndicators[n], crosspad::padFxShort(fx));
+                        lv_obj_set_style_text_color(padModeIndicators[n], kText, 0);
                         break;
                 }
                 lastPlaybackMode[n] = mode;
             }
-            const int8_t synth = kit->pads[n].synth ? 1 : 0;
+            const int8_t synth = kit->pads[n].synth && fx == crosspad::PadFxType::None ? 1 : 0;
             if (synth != lastPadSynth[n] && padSourceIndicators[n]) {
                 lv_label_set_text(padSourceIndicators[n], synth ? "~" : "");
                 lastPadSynth[n] = synth;
@@ -926,7 +936,7 @@ static void check_pad_timer_cb(lv_timer_t * timer) {
     if (pad > 0) {
         crosspad::KitInfo* kit2 = crosspad::getKitManager() ? crosspad::getKitManager()->getCurrentKit() : nullptr;
         if (kit2 != nullptr && (pad - 1) < KIT_PADS && !kit2->pads[pad - 1].synth
-            && !kit2->pads[pad - 1].samples.empty()) {
+            && !kit2->pads[pad - 1].fx.any() && !kit2->pads[pad - 1].samples.empty()) {
             uint8_t sampleIdx = currentSampleIndex[pad - 1];
             if (sampleIdx >= kit2->pads[pad - 1].samples.size()) {
                 sampleIdx = 0; // Fall back to first sample if index is out of range
@@ -999,7 +1009,13 @@ static void check_pad_timer_cb(lv_timer_t * timer) {
             static char lastNoSample[24] = "";
             char name[24];
             const crosspad::Pad* sp = (kit2 && (pad - 1) < KIT_PADS) ? &kit2->pads[pad - 1] : nullptr;
-            if (sp && sp->synth) snprintf(name, sizeof(name), "SYNTH %s", crosspad::drumPresetLabel(sp->drum.preset));
+            if (sp && sp->fx.any()) {
+                /* An effect: where it goes, and whether it is there. */
+                const crosspad::PadFx& f = sp->fx;
+                snprintf(name, sizeof(name), "%s %u %s %s", crosspad::padFxLabel(f.type), f.hz ? f.hz : f.ms,
+                         f.hz ? "Hz" : "ms", getSamplerPadLogic().fxOn(pad - 1) ? "ON" : "OFF");
+            }
+            else if (sp && sp->synth) snprintf(name, sizeof(name), "SYNTH %s", crosspad::drumPresetLabel(sp->drum.preset));
             else                 snprintf(name, sizeof(name), "No sample");
             const bool same = pad == lastDisplayedPad && lastDisplayedSampleIdx == 255
                               && strcmp(name, lastNoSample) == 0;
@@ -1312,8 +1328,8 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
                      * so the mark sits in the corner, clear of the number. */
                     lv_obj_add_flag(padSourceIndicators[pad], LV_OBJ_FLAG_FLOATING);
                     lv_obj_align(padSourceIndicators[pad], LV_ALIGN_TOP_RIGHT,
-                                 lv_obj_get_style_pad_right(btn, LV_PART_MAIN) - 2,
-                                 -lv_obj_get_style_pad_top(btn, LV_PART_MAIN) - 4);
+                                 lv_obj_get_style_pad_right(btn, LV_PART_MAIN) - CP_S(2),
+                                 -lv_obj_get_style_pad_top(btn, LV_PART_MAIN) - CP_S(4));
                 }
             }
         }

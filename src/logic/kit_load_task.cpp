@@ -173,8 +173,8 @@ static bool pad_sounding(uint8_t pad) {
 /// What the engine holds for a pad just reloaded. A pitched kit's pads all
 /// play its one instrument, whatever their sample lists say.
 static PadLoad pad_load(const crosspad::KitInfo& kit, uint8_t pad) {
-    const bool named = kit.engine == crosspad::KitEngine::Pitched || kit.pads[pad].sampleCount > 0 ||
-                       kit.pads[pad].synth;
+    const bool named = kit.engine == crosspad::KitEngine::Pitched ||
+                       (!kit.pads[pad].fx.any() && (kit.pads[pad].sampleCount > 0 || kit.pads[pad].synth));
     if (!named) return PadLoad::Empty;
     auto& cb = sampler_get_platform_callbacks();
     if (cb.audio.padPlayable && !cb.audio.padPlayable(pad)) return PadLoad::Failed;
@@ -209,7 +209,7 @@ static bool reload_pad(const crosspad::KitInfo& kit, uint8_t pad, KitSwapRecord&
 static void render_fx(const crosspad::KitInfo& kit, const crosspad::Pad& pad) {
     auto* st = crosspad::getPlatformServices().sampleTools;
     const crosspad::SampleFx fx{pad.pitch, pad.hp, pad.lp, pad.reverse};
-    if (!st || !fx.any() || pad.synth) return;   // a synth pad plays none of its samples
+    if (!st || !fx.any() || pad.synth || pad.fx.any()) return;   // plays none of its samples
     for (uint8_t i = 0; i < pad.sampleCount; ++i) {
         const std::string src = crosspad::resolveKitSamplePath(kit.path, pad.samples[i].sample);
         const std::string out = crosspad::kitFsPath(crosspad::renderedSamplePath(src, fx));
@@ -337,6 +337,15 @@ static void run_one_load(bool onlyModified, int kitId) {
     }
 
     auto* kit = kitMgr->getCurrentKit();
+
+    /* The outgoing kit's effects go with it, at once and between two hits, so
+     * that none is left on with no pad to switch it off. */
+    crosspad::getPadManager().withPadsHeld([] { getSamplerPadLogic().clearFx(true); });
+    if (auto& cb = sampler_get_platform_callbacks(); cb.audio.preparePadFx) {
+        bool wanted = false;
+        for (const auto& p : kit->pads) wanted |= kit->playsOnSampler() && p.fx.any();
+        cb.audio.preparePadFx(wanted);
+    }
 
     // Let the streaming background release the storage bus and its file
     // handles before the reload reopens them -- when there is a stream: with

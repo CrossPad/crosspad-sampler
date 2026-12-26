@@ -531,6 +531,9 @@ void show_info()
         std::snprintf(buf, sizeof(buf), "COPY: hit the pad to copy PAD %d onto -- COPY again to stop.", s_copyFrom + 1);
     } else if (s_delArmed) {
         std::snprintf(buf, sizeof(buf), "DEL again takes %s off PAD %d.", base_of(s_file).c_str(), s_pad + 1);
+    } else if (p->fx.any()) {
+        std::snprintf(buf, sizeof(buf), "PAD %d is an effect (%s) -- a sample or SYNTH replaces it.",
+                      s_pad + 1, crosspad::padFxLabel(p->fx.type));
     } else if (p->synth) {
         std::snprintf(buf, sizeof(buf), "PAD %d plays the drum synth (%s) -- the file button edits it.",
                       s_pad + 1, crosspad::drumPresetLabel(p->drum.preset));
@@ -1349,9 +1352,10 @@ void set_source(int idx, bool synth)
     KitInfo* k = kit();
     if (!k || idx < 0 || idx >= KIT_PADS) return;
     Pad& p = k->pads[idx];
-    if (p.synth == synth) return;
+    if (p.synth == synth && !p.fx.any()) return;
     stop_loop();
     p.synth = synth;
+    p.fx = {};
     p.dirty = true;
     p.dirtyModified = true;
     auto& cbs = sampler_get_platform_callbacks();
@@ -1496,6 +1500,7 @@ bool put_on_pad(int idx, const std::string& path, bool reloadNow = true)
         return false;
     }
     p->AddSample(logical_path(path));
+    p->fx = {};
     p->dirtyModified = true;
     if (reloadNow && cbs.audio.reloadPad) cbs.audio.reloadPad((uint8_t)idx);
     /* The grid behind the editor follows the same subject; left pointing at the
@@ -2170,7 +2175,7 @@ lv_obj_t* pad_editor_create(lv_obj_t* parent, crosspad_gui::ILvglApp* app)
      * source's -- a sample's waveform, the synth's own view. */
     s_srcBtn = lv_button_create(s_wave);
     style_button(s_srcBtn, 92, 16);
-    lv_obj_set_style_radius(s_srcBtn, 4, 0);
+    lv_obj_set_style_radius(s_srcBtn, CP_S(4), 0);
     lv_obj_set_style_bg_color(s_srcBtn, kBg, 0);
     lv_obj_set_style_bg_opa(s_srcBtn, LV_OPA_90, 0);
     lv_obj_align(s_srcBtn, LV_ALIGN_TOP_LEFT, 0, 0);
