@@ -343,7 +343,7 @@ static void run_one_load(bool onlyModified, int kitId) {
     crosspad::getPadManager().withPadsHeld([] { getSamplerPadLogic().clearFx(true); });
     if (auto& cb = sampler_get_platform_callbacks(); cb.audio.preparePadFx) {
         bool wanted = false;
-        for (const auto& p : kit->pads) wanted |= kit->playsOnSampler() && p.fx.any();
+        for (const auto& p : kit->pads) wanted |= kit->playsOnSampler() && p.fx.wantsMemory();
         cb.audio.preparePadFx(wanted);
     }
 
