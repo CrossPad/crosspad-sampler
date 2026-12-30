@@ -12,6 +12,7 @@
 #include "crosspad-sampler/SamplerConfig.hpp"
 #include "crosspad-sampler/SamplerPlatformCallbacks.hpp"
 #include "crosspad-sampler/logic/kit_load_task.hpp"
+#include "crosspad-sampler/logic/save_edits.hpp"
 #include "crosspad-sampler/ui/pitched_editor.hpp"
 #include "crosspad-sampler/ui/sampler_panel.hpp"
 #include "crosspad-sampler/ui/waveform_view.hpp"
@@ -472,23 +473,20 @@ void closeNow() {
     if (s_cont) lv_obj_delete_async(s_cont);
 }
 
-void saveKitNow() {
+/// False when the card did not take the kit: its edits are still unsaved.
+bool saveKitNow() {
     KitInfo* kit = currentKit();
     auto* mgr = crosspad::getKitManager();
-    if (!kit || !mgr) return;
-    const bool ok = mgr->saveKit(*kit);
-    kit->instrument.dirty = false;
-    for (int i = 0; i < KIT_PADS; ++i) {
-        kit->pads[i].dirty = false;
-        kit->pads[i].dirtyModified = false;
-    }
+    if (!kit || !mgr) return true;
+    const bool ok = save_kit_edits(*mgr, *kit);
     crosspad_gui::statusbar_show_loader_message(ok ? "Kit" : "Error",
                                                 ok ? "Kit saved" : "Save failed", !ok);
+    return ok;
 }
 
 void unsavedModalCb(bool save, void*) {
     if (save) {
-        saveKitNow();
+        if (!saveKitNow()) return;
     } else {
         if (KitInfo* kit = currentKit()) {
             kit->instrument.dirty = false;

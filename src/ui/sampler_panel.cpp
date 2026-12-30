@@ -13,6 +13,7 @@
 #include "crosspad-sampler/ui/pitched_editor.hpp"
 #include "crosspad-sampler/waveform/waveform_cache.hpp"
 #include "crosspad-sampler/logic/kit_load_task.hpp"
+#include "crosspad-sampler/logic/save_edits.hpp"
 #include "crosspad-sampler/ui/kit_convert_dialog.hpp"
 #include "crosspad-sampler/waveform/waveform_loader.hpp"
 
@@ -23,6 +24,7 @@
 #include "crosspad-gui/components/segment_meter.h"
 #include "crosspad-gui/CrosspadGuiVersion.hpp"
 #include "crosspad-gui/components/ui_modal.h"
+#include "crosspad-gui/components/ui_toast.h"
 #include "crosspad-gui/widgets/gui_helpers.h"
 
 // crosspad-core
@@ -550,20 +552,19 @@ static void save_choice_cb(int index, void *) {
     if (index == 0) {
         LV_LOG_INFO("Saving kit before closing...");
         auto* kitMgr = crosspad::getKitManager();
-        if (kitMgr && kit) kitMgr->saveKit(*kit);
+        if (kitMgr && kit && !save_kit_edits(*kitMgr, *kit)) {
+            ui_toast_show("Kit not saved: is the card in?");
+            return;                 // stays, with the edits; leaving asks again
+        }
     } else if (index == 1) {
         LV_LOG_INFO("Discarding changes - reloading kit...");
     } else {
         LV_LOG_INFO("Cancel close operation");
         return;
     }
-    if (kit != NULL) {
-        kit->instrument.dirty = false;
-        for (uint8_t i = 0; i < KIT_PADS; i++) {
-            kit->pads[i].dirty = false;
-            kit->pads[i].dirtyModified = false;
-        }
-        if (index == 1) kit_load_task_discard_edits();
+    if (index == 1 && kit != NULL) {
+        clear_edit_marks(*kit);
+        kit_load_task_discard_edits();
     }
     lv_async_call(close_sampler_async, nullptr);
 }
