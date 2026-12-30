@@ -487,7 +487,7 @@ uint32_t pad_rgb(const Item* it, int pad) {
             const crosspad::KitInfo* k = kit_of(it);
             if (!k) return 0x101214;
             const crosspad::Pad& p = k->pads[pad];
-            return p.sampleCount > 0 || p.synth ? p.color : 0;
+            return p.sampleCount > 0 || p.synth || p.fx.any() ? p.color : 0;
         }
         case Kind::Inst: return pad % 12 == 0 ? 0xA77BF0 : 0x5B4A7E;
         case Kind::Wav:  return 0x4FE0B0;

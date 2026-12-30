@@ -46,6 +46,7 @@
 #include "crosspad-sampler/SamplerConfig.hpp"
 #include "crosspad-sampler/ui/pad_editor.hpp"
 #include "crosspad-sampler/ui/sampler_panel.hpp"
+#include "pad_editor_info.hpp"
 
 #include "crosspad-gui/crosspad_gui.h"
 #include "crosspad-gui/components/encoder_accel.h"
@@ -79,6 +80,8 @@ using crosspad::KitInfo;
 using crosspad::Pad;
 
 namespace crosspad_sampler {
+
+namespace info = pad_editor_info;
 
 extern lv_subject_t s_pad_sampler; // the pad on show, 1-based (sampler_panel.cpp)
 /// A pad hit while the editor is up, stamped by the pad thread and taken here,
@@ -138,6 +141,8 @@ lv_obj_t* s_busyBar = nullptr;
 lv_obj_t* s_info = nullptr;
 lv_obj_t* s_padBtn = nullptr;            // the pad, in its colour; turned, the colour
 lv_obj_t* s_fileBtn = nullptr;
+lv_obj_t* s_srcBtn  = nullptr;      // SAMPLE | SYNTH, on the picture: what the pad plays
+lv_obj_t* s_srcNote = nullptr;      // in the picture of a synth pad, which has no waveform
 lv_obj_t* s_recBtn  = nullptr;      // REC MODE: hold a pad, it records onto it
 lv_obj_t* s_meter   = nullptr;      // input level while a take runs
 lv_obj_t* s_meterBar[2] = {};
@@ -516,33 +521,41 @@ void show_busy()
     if (lv_obj_has_flag(s_busy, LV_OBJ_FLAG_HIDDEN)) lv_obj_remove_flag(s_busy, LV_OBJ_FLAG_HIDDEN);
 }
 
+/// The info line says @p text. Its sentences are in pad_editor_info.hpp, where
+/// a host test measures them: none is written into a call here.
+void say(const char* text) { set_text(s_info, text); }
+void say(const std::string& text) { set_text(s_info, text.c_str()); }
+
 void show_info()
 {
     if (!s_info) return;
     char buf[112];
     Pad* p = pad();
     if (s_rec != Rec::Off && s_recPad >= 0) {
-        std::snprintf(buf, sizeof(buf), "Recording onto PAD %d -- let the pad go and it stops.", s_recPad + 1);
+        std::snprintf(buf, sizeof(buf), info::kRecording, s_recPad + 1);
     } else if (!p) {
-        std::snprintf(buf, sizeof(buf), "Hit a pad to edit it.");
+        std::snprintf(buf, sizeof(buf), "%s", info::kHitAPad);
     } else if (s_copying) {
-        std::snprintf(buf, sizeof(buf), "COPY: hit the pad to copy PAD %d onto -- COPY again to stop.", s_copyFrom + 1);
+        std::snprintf(buf, sizeof(buf), info::kCopy, s_copyFrom + 1);
     } else if (s_delArmed) {
-        std::snprintf(buf, sizeof(buf), "DEL again takes %s off PAD %d.", base_of(s_file).c_str(), s_pad + 1);
+        std::snprintf(buf, sizeof(buf), info::kDelArmed, s_pad + 1);
+    } else if (p->fx.any()) {
+        std::snprintf(buf, sizeof(buf), info::kEffect, s_pad + 1, crosspad::padFxLabel(p->fx.type));
     } else if (p->synth) {
-        std::snprintf(buf, sizeof(buf), "PAD %d plays the drum synth (%s) -- SYNTH edits it, held: sample or synth.",
-                      s_pad + 1, crosspad::drumPresetLabel(p->drum.preset));
+        std::snprintf(buf, sizeof(buf), info::kSynth, s_pad + 1, crosspad::drumPresetLabel(p->drum.preset));
     } else if (s_file.empty()) {
-        std::snprintf(buf, sizeof(buf), "PAD %d has no sample -- the file button picks one, or the drum synth.", s_pad + 1);
+        std::snprintf(buf, sizeof(buf), info::kEmpty, s_pad + 1);
     } else if (!s_frames) {
-        std::snprintf(buf, sizeof(buf), "%s  reading ...", base_of(s_file).c_str());
+        std::snprintf(buf, sizeof(buf), "%s", info::kReading);
     } else {
-        std::snprintf(buf, sizeof(buf), "%s  %.2f s | plays %.3f %s %.3f s (%.3f s)", base_of(s_file).c_str(),
+        std::snprintf(buf, sizeof(buf), info::kSample,
                       (double)s_frames / s_rate, (double)(p->reverse ? s_end : s_start) / s_rate,
                       p->reverse ? "back to" : "-", (double)(p->reverse ? s_start : s_end) / s_rate,
                       (double)(s_end - s_start) / s_rate);
     }
-    set_text(s_info, buf);
+    /* The numbers are in; the file's name goes where the "{}" is, shortened in
+     * its middle when the line has no room for all of it. */
+    say(info::with_name(buf, base_of(s_file)));
 }
 
 void show_marker_labels()
@@ -646,12 +659,29 @@ void show_pad()
         /* On the label: the pad's colour is the background in both states. */
         set_ink(lv_obj_get_child(s_padBtn, 0), ink);
     }
+    if (s_srcBtn) {
+        /* Both words, the one the pad plays lit: a switch, not a button that
+         * says what a click would do. */
+        const bool syn = p && p->synth;
+        std::snprintf(buf, sizeof(buf), syn ? "SAMPLE | #C6FF47 SYNTH#" : "#C6FF47 SAMPLE# | SYNTH");
+        set_text(lv_obj_get_child(s_srcBtn, 0), p ? buf : "SAMPLE | SYNTH");
+    }
+    if (s_srcNote) {
+        if (p && p->synth) {
+            std::snprintf(buf, sizeof(buf), "DRUM SYNTH  %s", crosspad::drumPresetLabel(p->drum.preset));
+            set_text(s_srcNote, buf);
+            lv_obj_remove_flag(s_srcNote, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(s_srcNote, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
     if (s_fileBtn && p && p->synth) {
-        std::snprintf(buf, sizeof(buf), LV_SYMBOL_AUDIO " SYNTH %s", crosspad::drumPresetLabel(p->drum.preset));
-        set_text(lv_obj_get_child(s_fileBtn, 0), buf);
+        /* SYNTH is lit on the picture; this button opens the synth's settings. */
+        set_text(lv_obj_get_child(s_fileBtn, 0), info::kButtonSynth);
     } else if (s_fileBtn) {
-        const std::string name = s_file.empty() ? std::string(LV_SYMBOL_DIRECTORY " pick a sample")
-                                                : std::string(LV_SYMBOL_AUDIO " ") + base_of(s_file);
+        /* 44 px: a word, or a name without its ".wav" (pad_editor_info.hpp). */
+        const std::string name = s_file.empty() ? std::string(info::kButtonPick)
+                                                : info::button_name(base_of(s_file));
         set_text(lv_obj_get_child(s_fileBtn, 0), name.c_str());
     }
     if (s_volBtn) {
@@ -1330,9 +1360,10 @@ void set_source(int idx, bool synth)
     KitInfo* k = kit();
     if (!k || idx < 0 || idx >= KIT_PADS) return;
     Pad& p = k->pads[idx];
-    if (p.synth == synth) return;
+    if (p.synth == synth && !p.fx.any()) return;
     stop_loop();
     p.synth = synth;
+    p.fx = {};
     p.dirty = true;
     p.dirtyModified = true;
     auto& cbs = sampler_get_platform_callbacks();
@@ -1477,6 +1508,7 @@ bool put_on_pad(int idx, const std::string& path, bool reloadNow = true)
         return false;
     }
     p->AddSample(logical_path(path));
+    p->fx = {};
     p->dirtyModified = true;
     if (reloadNow && cbs.audio.reloadPad) cbs.audio.reloadPad((uint8_t)idx);
     /* The grid behind the editor follows the same subject; left pointing at the
@@ -1532,7 +1564,7 @@ void norm_done(const std::string& result)
     const std::string now = crosspad::resolveKitSamplePath(k->path, p->samples[0].sample);
     if (crosspad::kitFsPath(now) != s_normSrc) return;
     if (result == s_normSrc) {
-        if (s_normPad == s_pad) set_text(s_info, "NORM: already at full level, nothing to bring up.");
+        if (s_normPad == s_pad) say(info::kNormAlready);
         return;
     }
     p->samples[0].sample = logical_path(result);
@@ -1557,8 +1589,8 @@ void norm_done(const std::string& result)
         open_pad(s_pad);
         /* The picture of the new file lands a moment later and writes the
          * info line over this; it is said again then (tick_cb). */
-        s_normMsg = "NORM: brought up to -0.3 dB as " + base_of(result);
-        set_text(s_info, s_normMsg.c_str());
+        s_normMsg = info::with_name(info::kNormDone, base_of(result));
+        say(s_normMsg);
     }
 }
 
@@ -1583,7 +1615,7 @@ void rec_arm(bool on)
         s_copying = false;              // one thing at a time; COPY also takes the pads
         s_delArmed = false;
         if (!st->selectInput(st->input())) {
-            set_text(s_info, "The input is busy -- nothing to record from yet.");
+            say(info::kInputBusy);
             return;
         }
         /* A pad already down when the mode came on is not a take; only a press
@@ -1623,7 +1655,7 @@ void rec_start(int idx)
     if (!st || idx < 0 || idx >= KIT_PADS || s_rec != Rec::Off) return;
     stop_loop();
     if (!st->startRecording()) {
-        set_text(s_info, "Cannot record now -- is the card in?");
+        say(info::kCannotRecord);
         return;
     }
     s_recPad = idx;
@@ -1632,6 +1664,18 @@ void rec_start(int idx)
     show_rec();
     light_pads();
     show_info();
+}
+
+/// SAMPLE | SYNTH on the picture: the pad plays the other one. A pad switched
+/// to its samples with none to play opens the browser, as the choice did.
+void src_cb(lv_event_t*)
+{
+    Pad* p = pad();
+    if (!p || s_overlay || s_rec != Rec::Off) return;
+    const int idx = s_pad;
+    const bool toSynth = !p->synth;
+    set_source(idx, toSynth);
+    if (!toSynth && !p->GetSampleCount()) open_browser();
 }
 
 /// The file button: the card's browser. Nothing under it needs drawing, so
@@ -1727,14 +1771,14 @@ void tick_cb(lv_timer_t*)
             if (!stopped) {
                 /* It ended on its own -- the card filled, or the writer gave
                  * up. Whatever landed is still worth keeping. */
-                set_text(s_info, rs.error.empty() ? "The take stopped by itself." : rs.error.c_str());
+                say(rs.error.empty() ? info::kTakeStopped : rs.error.c_str());
             }
             if (!rs.file.empty() && rs.frames &&
                 put_on_pad(s_recPad >= 0 ? s_recPad : s_pad, rs.file, false)) {
                 /* The picture is on its way: trim it when it lands. */
                 s_trimPending = true;
             } else if (rs.file.empty() || !rs.frames) {
-                set_text(s_info, rs.error.empty() ? "Nothing was recorded." : rs.error.c_str());
+                say(rs.error.empty() ? info::kNothingRecorded : rs.error.c_str());
             }
         }
     }
@@ -1775,18 +1819,16 @@ void tick_cb(lv_timer_t*)
                         s_end   = t.end;
                         write_trim();
                         show_info();
-                        set_text(s_info, t.start || t.end != s_frames
-                                             ? "Recorded, trimmed to the sound."
-                                             : "Recorded; nothing to trim off it.");
+                        say(t.start || t.end != s_frames ? info::kTrimmed : info::kNothingToTrim);
                     }
                 }
                 show_info();
                 if (!s_normMsg.empty()) {
-                    set_text(s_info, s_normMsg.c_str());
+                    say(s_normMsg);
                     s_normMsg.clear();
                 }
             } else {
-                set_text(s_info, st->jobResult().c_str());
+                say(st->jobResult());
             }
             if (s_wave) lv_obj_invalidate(s_wave);
         } else if (s_renderPending) {
@@ -1797,15 +1839,14 @@ void tick_cb(lv_timer_t*)
                 if (cbs.audio.reloadPad && s_renderPad >= 0) cbs.audio.reloadPad((uint8_t)s_renderPad);
                 show_info();
             } else {
-                set_text(s_info, st->jobResult().c_str());
+                say(st->jobResult());
             }
         } else if (s_normPending) {
             s_normPending = false;
             if (st->job() == crosspad::ToolJob::Ready) {
                 norm_done(st->jobResult());
             } else {
-                const std::string msg = "NORM failed: " + st->jobResult();
-                set_text(s_info, msg.c_str());
+                say(info::kNormFailed + st->jobResult());
             }
         } else if (s_viewWanted) {
             request_view(s_wantA, s_wantB);
@@ -2001,6 +2042,7 @@ void destroy_cb(lv_event_t*)
     crosspad_gui::nav_group_close(s_group);
 
     s_cont = s_wave = s_info = s_padBtn = s_fileBtn = s_revBtn = s_copyBtn = nullptr;
+    s_srcBtn = s_srcNote = nullptr;
     s_busy = s_busyText = s_busyBar = nullptr;
     s_meter = s_meterText = s_meterBar[0] = s_meterBar[1] = nullptr;
     s_volBtn = s_panBtn = s_pitchBtn = s_hpBtn = s_lpBtn = s_chokeBtn = s_modeBtn = nullptr;
@@ -2133,6 +2175,24 @@ lv_obj_t* pad_editor_create(lv_obj_t* parent, crosspad_gui::ILvglApp* app)
     lv_obj_add_event_cb(s_wave, wave_drag_cb, LV_EVENT_RELEASED, nullptr);
     lv_obj_add_event_cb(s_wave, wave_drag_cb, LV_EVENT_PRESS_LOST, nullptr);
     lv_obj_add_flag(s_wave, crosspad_gui::kDragsHorizontal);   // not a back swipe
+
+    /* What the pad plays, in the picture's corner: the picture is the
+     * source's -- a sample's waveform, the synth's own view. */
+    s_srcBtn = lv_button_create(s_wave);
+    style_button(s_srcBtn, 92, 16);
+    lv_obj_set_style_radius(s_srcBtn, CP_S(4), 0);
+    lv_obj_set_style_bg_color(s_srcBtn, kBg, 0);
+    lv_obj_set_style_bg_opa(s_srcBtn, LV_OPA_90, 0);
+    lv_obj_align(s_srcBtn, LV_ALIGN_TOP_LEFT, 0, 0);
+    lv_obj_add_event_cb(s_srcBtn, src_cb, LV_EVENT_CLICKED, nullptr);
+    lv_label_set_recolor(add_label(s_srcBtn, ""), true);
+    lv_group_add_obj(s_group, s_srcBtn);
+
+    s_srcNote = lv_label_create(s_wave);
+    lv_obj_set_style_text_font(s_srcNote, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(s_srcNote, kWave, 0);
+    lv_obj_center(s_srcNote);
+    lv_obj_add_flag(s_srcNote, LV_OBJ_FLAG_HIDDEN);
 
     /* The input, over the picture: while a take runs there is nothing to read
      * in the old waveform anyway, and this is where the eye already is. */

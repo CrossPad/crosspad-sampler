@@ -352,6 +352,12 @@ static int s_selectedPad = -1;   // outlined on the grid, 0-based; -1 none
 struct PaintedPad { RgbColor color; bool active = false; };
 static PaintedPad s_painted[16];
 
+/* From this many pads repainted at once the grid is redrawn as one area: each
+ * area costs LVGL 1-2 ms before its first pixel, and past 32 in a frame
+ * (LV_INV_BUF_SIZE) it redraws the whole screen, which a kit change under the
+ * fingers reached. Asked for before the pads' own, which then add none. */
+constexpr int kPadsRedrawnAsOne = 6;
+
 /// A pad on the grid in its kit colour: faint at rest, full with dark ink
 /// while it sounds.
 static void paint_pad(int pad, RgbColor c, bool active)
@@ -451,6 +457,10 @@ static volatile bool samplerAppActive = false; // Track if sampler app is active
 static uint8_t currentSampleIndex[16] = {0};
 static lv_obj_t * padModeIndicators[16] = {nullptr};
 static uint8_t lastPlaybackMode[16];
+/* The source mark, top right of a pad: "~" while it plays the drum synth,
+ * nothing for a sample (the usual case). */
+static lv_obj_t * padSourceIndicators[16] = {nullptr};
+static int8_t lastPadSynth[16];
 static bool padModeIndicatorsInitialized = false;
 
 static SampleInfo currentSampleInfo = {};
@@ -763,6 +773,7 @@ static void check_pad_timer_cb(lv_timer_t * timer) {
     static char time_str[40]; // "M:SS:T / M:SS:T", sized for the widest ints snprintf can emit
     static crosspad::KitInfo * lastKit = NULL; // last kit
 
+    int repainted = 0;
     for (uint8_t pad = 0; pad < 16; pad++) {
         bool currentlyPlaying = crosspad::getPadManager().isPadPlaying(pad);
         bool currentlyPressed = crosspad::getPadManager().isPadPressed(pad);
@@ -778,6 +789,7 @@ static void check_pad_timer_cb(lv_timer_t * timer) {
         const RgbColor shown = currentlyActive ? crosspad::getPadManager().getPressedColor(pad)
                                                : crosspad::getPadManager().getPadColor(pad);
         if (currentlyActive != s_painted[pad].active || !(shown == s_painted[pad].color)) {
+            if (++repainted == kPadsRedrawnAsOne && buttonFrame) lv_obj_invalidate(buttonFrame);
             paint_pad(pad, shown, currentlyActive);
         }
     }
@@ -795,6 +807,7 @@ static void check_pad_timer_cb(lv_timer_t * timer) {
         lv_subject_copy_string(&s_kit_name, kit->name.c_str());
         kit_pitch_show();
 
+        if (buttonFrame) lv_obj_invalidate(buttonFrame);
         for (uint8_t n = 0; n < KIT_PADS; n++)
         {
             auto color = RgbColor(HtmlColor(kit->pads[n].color));
@@ -822,8 +835,17 @@ static void check_pad_timer_cb(lv_timer_t * timer) {
     lastKit = kit;
     if (kit) {
         for (uint8_t n = 0; n < 16; ++n) {
-            uint8_t mode = kit->pads[n].playbackMode; // 0=one shot, 1=hold, 2=loop
+            // 0=one shot, 1=hold, 2=loop; an effect pad says which effect instead
+            const crosspad::PadFxType fx = kit->pads[n].fx.type;
+            const uint8_t mode = fx != crosspad::PadFxType::None ? 0x80 | static_cast<uint8_t>(fx)
+                                                                 : kit->pads[n].playbackMode;
             if (mode != lastPlaybackMode[n] && padModeIndicators[n]) {
+                /* The mode's one letter sits beside the number; an effect's name is as
+                 * wide as the pad and goes above it, into the button's padding. */
+                const bool isFx = fx != crosspad::PadFxType::None;
+                lv_obj_align(padModeIndicators[n], isFx ? LV_ALIGN_TOP_MID : LV_ALIGN_TOP_LEFT, isFx ? 0 : CP_S(2),
+                             isFx ? -lv_obj_get_style_pad_top(lv_obj_get_parent(padModeIndicators[n]), LV_PART_MAIN)
+                                  : CP_S(1));
                 switch (mode) {
                     case 0: // One Shot (default, no indicator)
                         lv_label_set_text(padModeIndicators[n], "");
@@ -837,10 +859,16 @@ static void check_pad_timer_cb(lv_timer_t * timer) {
                         lv_obj_set_style_text_color(padModeIndicators[n], kAccent, 0);
                         break;
                     default:
-                        lv_label_set_text(padModeIndicators[n], "");
+                        lv_label_set_text(padModeIndicators[n], crosspad::padFxShort(fx));
+                        lv_obj_set_style_text_color(padModeIndicators[n], kText, 0);
                         break;
                 }
                 lastPlaybackMode[n] = mode;
+            }
+            const int8_t synth = kit->pads[n].synth && fx == crosspad::PadFxType::None ? 1 : 0;
+            if (synth != lastPadSynth[n] && padSourceIndicators[n]) {
+                lv_label_set_text(padSourceIndicators[n], synth ? "~" : "");
+                lastPadSynth[n] = synth;
             }
         }
     }
@@ -916,7 +944,8 @@ static void check_pad_timer_cb(lv_timer_t * timer) {
 
     if (pad > 0) {
         crosspad::KitInfo* kit2 = crosspad::getKitManager() ? crosspad::getKitManager()->getCurrentKit() : nullptr;
-        if (kit2 != nullptr && (pad - 1) < KIT_PADS && !kit2->pads[pad - 1].samples.empty()) {
+        if (kit2 != nullptr && (pad - 1) < KIT_PADS && !kit2->pads[pad - 1].synth
+            && !kit2->pads[pad - 1].fx.any() && !kit2->pads[pad - 1].samples.empty()) {
             uint8_t sampleIdx = currentSampleIndex[pad - 1];
             if (sampleIdx >= kit2->pads[pad - 1].samples.size()) {
                 sampleIdx = 0; // Fall back to first sample if index is out of range
@@ -981,14 +1010,31 @@ static void check_pad_timer_cb(lv_timer_t * timer) {
                                               total ? (float)e / (float)total : 1.0f);
                 }
             }
-        } else if (pad != lastDisplayedPad) {
-            lastDisplayedPad = pad;
-            lastDisplayedSampleIdx = 255; // Reset sample index
-            lv_subject_set_int(&s_audio_idx, 0);
-            lv_subject_copy_string(&s_audio_name, "No sample");
-
-            if (waveformCanvas) {
-                waveform_view_clear(waveformCanvas);
+        } else {
+            /* No sample to show: a pad with none, or one that plays the drum
+             * synth -- named by its sound, not by the samples it keeps. The
+             * name, not the pad, decides the redraw: the pad editor switches a
+             * pad's source, or its preset, under the same pad. */
+            static char lastNoSample[24] = "";
+            char name[24];
+            const crosspad::Pad* sp = (kit2 && (pad - 1) < KIT_PADS) ? &kit2->pads[pad - 1] : nullptr;
+            if (sp && sp->fx.any()) {
+                /* An effect: where it goes, and whether it is there. */
+                const crosspad::PadFx& f = sp->fx;
+                snprintf(name, sizeof(name), "%s %u %s %s", crosspad::padFxLabel(f.type), f.hz ? f.hz : f.ms,
+                         f.hz ? "Hz" : "ms", getSamplerPadLogic().fxOn(pad - 1) ? "ON" : "OFF");
+            }
+            else if (sp && sp->synth) snprintf(name, sizeof(name), "SYNTH %s", crosspad::drumPresetLabel(sp->drum.preset));
+            else                 snprintf(name, sizeof(name), "No sample");
+            const bool same = pad == lastDisplayedPad && lastDisplayedSampleIdx == 255
+                              && strcmp(name, lastNoSample) == 0;
+            if (!same) {
+                snprintf(lastNoSample, sizeof(lastNoSample), "%s", name);
+                lastDisplayedPad = pad;
+                lastDisplayedSampleIdx = 255; // Reset sample index
+                lv_subject_set_int(&s_audio_idx, 0);
+                lv_subject_copy_string(&s_audio_name, name);
+                if (waveformCanvas) waveform_view_clear(waveformCanvas);
             }
         }
     } else if (pad == 0 && lastDisplayedPad != 0) {
@@ -1281,10 +1327,23 @@ lv_obj_t * sampler_panel_create(lv_obj_t *parent, void (*onBack)())
                     lv_obj_set_style_text_color(padModeIndicators[pad], kText, 0);
                     lv_obj_align(padModeIndicators[pad], LV_ALIGN_TOP_LEFT, CP_S(2), CP_S(1));
                 }
+                if (btn && padSourceIndicators[pad] == nullptr) {
+                    padSourceIndicators[pad] = lv_label_create(btn);
+                    lv_label_set_text(padSourceIndicators[pad], "");
+                    lv_obj_set_style_text_font(padSourceIndicators[pad], &lv_font_montserrat_14, 0);
+                    lv_obj_set_style_text_color(padSourceIndicators[pad], kText, 0);
+                    /* Aligned in the button's content area, which the theme's
+                     * padding makes ~18 px of the 31: the padding is given back,
+                     * so the mark sits in the corner, clear of the number. */
+                    lv_obj_add_flag(padSourceIndicators[pad], LV_OBJ_FLAG_FLOATING);
+                    lv_obj_align(padSourceIndicators[pad], LV_ALIGN_TOP_RIGHT,
+                                 lv_obj_get_style_pad_right(btn, LV_PART_MAIN) - CP_S(2),
+                                 -lv_obj_get_style_pad_top(btn, LV_PART_MAIN) - CP_S(4));
+                }
             }
         }
         if (!padModeIndicatorsInitialized) {
-            for (int k = 0; k < 16; ++k) lastPlaybackMode[k] = 255; // force update
+            for (int k = 0; k < 16; ++k) { lastPlaybackMode[k] = 255; lastPadSynth[k] = -1; } // force update
             padModeIndicatorsInitialized = true;
         }
     }
@@ -1548,7 +1607,9 @@ void sampler_panel_destroy(lv_obj_t * panel)
     // left dangling, the timer callbacks write through freed memory.
     for (int i = 0; i < 16; ++i) {
         padModeIndicators[i] = nullptr;
+        padSourceIndicators[i] = nullptr;
         lastPlaybackMode[i] = 255;
+        lastPadSynth[i] = -1;
     }
     padModeIndicatorsInitialized = false;
 

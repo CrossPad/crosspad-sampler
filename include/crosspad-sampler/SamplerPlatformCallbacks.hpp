@@ -2,6 +2,7 @@
 #pragma once
 
 #include <crosspad/pad/IPadMix.hpp>
+#include <crosspad/sampler/PadFx.hpp>
 #include <cstdint>
 #include <cstddef>
 
@@ -118,6 +119,13 @@ struct SamplerPlayerCallbacks {
      * False when the engine cannot, and the editor falls back to a reload.
      */
     bool (*setPadPitch)(uint8_t padIdx, int semitones)                                 = nullptr;
+
+    /// An effect pad's effect on, with the pad's numbers, or off, over all
+    /// the kit's pads play. Null: the platform has none, the pads only light.
+    void (*setPadFx)(const crosspad::PadFx& fx, bool on)                               = nullptr;
+    /// All of them off: as a finger would (the filters glide open, the echoes
+    /// die away), or @p now, within a few ms.
+    void (*clearPadFx)(bool now)                                                       = nullptr;
 };
 
 /// Callbacks the audio engine invokes back INTO the sampler (NoteOn/NoteOff
@@ -168,6 +176,10 @@ struct KitRateReport {
 struct SamplerAudioCallbacks {
     /// Reload a single pad in the audio engine (after sample assignment changes).
     void (*reloadPad)(uint8_t padIdx)                                                  = nullptr;
+    /// On the load's worker, before a kit's pads are loaded: does it have
+    /// effect pads that need memory (PadFx::wantsMemory())? The platform takes
+    /// it, or gives it back.
+    void (*preparePadFx)(bool wanted)                                                  = nullptr;
     /// Like reloadPad, but only if the pad has no voice by the time the engine
     /// would be restructured — the platform prepares the files first, and a
     /// hit that lands meanwhile plays the old sample to its end. Returns false

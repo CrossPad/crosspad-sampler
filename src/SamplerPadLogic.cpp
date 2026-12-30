@@ -53,6 +53,13 @@ static bool padSendsCC() {
     return settings && settings->keypad.sendCC;
 }
 
+/// What effect pad @p padIdx of the current kit switches; none for a pad that plays.
+static crosspad::PadFx padFx(uint8_t padIdx) {
+    crosspad::IKitManager* km = crosspad::getKitManager();
+    const crosspad::KitInfo* kit = km ? km->getCurrentKit() : nullptr;
+    return kit && kit->parsed && kit->playsOnSampler() ? kit->pads[padIdx].fx : crosspad::PadFx();
+}
+
 // ── Static event callbacks ────────────────────────────────────────────────────
 
 void SamplerPadLogic::onSamplePlayback(const void* event_data,
@@ -112,6 +119,8 @@ void SamplerPadLogic::onDeactivate(crosspad::PadManager& padManager) {
         subscribed_ = false;
     }
 
+    clearFx(false);
+
     const crosspad::RgbColor neutral(50, 50, 50);
     for (int i = 0; i < PAD_COUNT; ++i) {
         padManager.setPadColor(i, neutral);
@@ -130,6 +139,15 @@ void SamplerPadLogic::onPadPress(crosspad::PadManager& padManager,
     auto* seq = crosspad::getPlatformServices().sequencer;
     if (seq && seq->isErasing() &&
         padManager.pressSource(padIdx) != crosspad::EventSource::SequencerCallback) {
+        padManager.notifyNoteOn(padIdx, velocity, /*fromSampler=*/true);
+        return;
+    }
+
+    if (const crosspad::PadFx fx = padFx(padIdx); hitIsFx(padManager, padIdx, fx)) {
+        if (padManager.pressSource(padIdx) != crosspad::EventSource::SequencerCallback) {
+            fx_.press(padIdx, fx);
+            applyFx(padIdx, fx);
+        }
         padManager.notifyNoteOn(padIdx, velocity, /*fromSampler=*/true);
         return;
     }
@@ -189,6 +207,7 @@ void SamplerPadLogic::onPadTouch(crosspad::PadManager& padManager, uint8_t padId
      * the velocity is the one thing not known, and nothing here needs it. */
     auto* seq = crosspad::getPlatformServices().sequencer;
     if (seq && seq->isErasing()) return;
+    if (!sixteenLevels() && padFx(padIdx).any()) return;   // nothing will sound
     uint8_t velocity = 127;
     const Note n = noteFor(pressPerformance(padManager, padIdx, velocity), padIdx);
     player.armPad(padIdx, n.soundPad, n.transpose, n.key);
@@ -211,6 +230,19 @@ void SamplerPadLogic::onPadRelease(crosspad::PadManager& padManager,
     if (padManager.pressSource(padIdx) == crosspad::EventSource::PadManager) {
         const auto& player = sampler_get_platform_callbacks().player;
         if (player.disarmPad) player.disarmPad(padIdx);
+    }
+
+    /* A held effect goes with its finger, whatever the pad is by now -- and
+     * only with its finger: the finger's hits are notes of the take, and the
+     * note-off of one played back is not the finger letting go. */
+    const crosspad::PadFx fx = padFx(padIdx);
+    if (padManager.pressSource(padIdx) != crosspad::EventSource::SequencerCallback &&
+        fx_.release(padIdx)) {
+        applyFx(padIdx, fx);
+    }
+    if (hitIsFx(padManager, padIdx, fx)) {
+        padManager.notifyNoteOff(padIdx, /*fromSampler=*/true);
+        return;
     }
 
     uint8_t velocity = 0;   // a release has none; the lookup wants somewhere to put it
@@ -242,6 +274,40 @@ void SamplerPadLogic::onPadRelease(crosspad::PadManager& padManager,
         else
             crosspad::getMidiOutput().sendNoteOff(note, /*velocity=*/0, channel);
     }
+}
+
+// ── Effect pads ──────────────────────────────────────────────────────────────
+
+bool SamplerPadLogic::hitIsFx(crosspad::PadManager& padManager, uint8_t padIdx,
+                              const crosspad::PadFx& fx) const {
+    if (!fx.any()) return false;
+    /* A plain hit of an effect pad is the effect's, and plays nothing. One
+     * under 16 levels is a note of the levels' source: for a finger that is
+     * the mode the pads are in, for a take's hit the mode it was recorded in
+     * -- a part played in 16 levels over this pad sounds with the mode off,
+     * and a recorded switch of the effect stays silent with the mode on. */
+    uint8_t velocity = 0;   // the lookup wants somewhere to put it
+    return pressPerformance(padManager, padIdx, velocity).plain();
+}
+
+void SamplerPadLogic::applyFx(uint8_t padIdx, const crosspad::PadFx& fx) {
+    crosspad::PadFx f = fx;
+    f.type = fx_.type(padIdx);            // as it was switched, should the kit have changed since
+    const auto& player = sampler_get_platform_callbacks().player;
+    if (player.setPadFx) {
+        if (fx_.on(padIdx))             player.setPadFx(f, true);
+        else if (!fx_.typeOn(f.type))   player.setPadFx(f, false);   // no other pad holds it
+    }
+    if (sixteenLevels() || !fx.any()) return;
+    const uint32_t color = crosspad::getKitManager()->getCurrentKit()->pads[padIdx].color;   // fx is its
+    crosspad::getPadLedController().setPadColor(
+        padIdx, colorFromUint32(getPadColorManager().shownColor(padIdx, color)));
+}
+
+void SamplerPadLogic::clearFx(bool now) {
+    fx_.clear();
+    const auto& player = sampler_get_platform_callbacks().player;
+    if (player.clearPadFx) player.clearPadFx(now);
 }
 
 // ── Performance modes ────────────────────────────────────────────────────────
