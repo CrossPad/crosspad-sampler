@@ -37,8 +37,10 @@ namespace crosspad_sampler {
  * Effect pads (kit.json "source": "fx", crosspad/sampler/PadFx.hpp) play
  * nothing and send no MIDI: a hit switches the effect, toggled or held. Only
  * a player's hit does; a take played back leaves them alone, so none can be
- * left on by a loop that stops. Whoever takes the pads away, or another kit,
- * lets go of all of them. Under 16 levels they are levels like any other pad.
+ * left on by a loop that stops, and a take's note-off of such a pad does not
+ * end the effect a finger holds on it. Whoever takes the pads away, or another
+ * kit, lets go of all of them. Under 16 levels they are levels like any other
+ * pad -- for a take's hit, under the levels it was recorded in (hitIsFx()).
  *
  * A take keeps what each hit sounded as (performance()), and its playback is
  * played that way -- a part recorded in 16 levels plays its source pad at
@@ -112,6 +114,10 @@ private:
         uint8_t key;
     };
     Note noteFor(const crosspad::PadPerformance& perf, uint8_t padIdx) const;
+
+    /// Is the press or release of @p padIdx, a pad with @p fx, the effect's
+    /// own -- nothing sounds -- and not a note of the 16 levels' source?
+    bool hitIsFx(crosspad::PadManager& padManager, uint8_t padIdx, const crosspad::PadFx& fx) const;
 
     /// Tell the engine, and the pad's LED, that effect pad @p padIdx changed.
     void applyFx(uint8_t padIdx, const crosspad::PadFx& fx);

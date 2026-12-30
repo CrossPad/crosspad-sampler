@@ -143,7 +143,7 @@ void SamplerPadLogic::onPadPress(crosspad::PadManager& padManager,
         return;
     }
 
-    if (const crosspad::PadFx fx = padFx(padIdx); fx.any() && !sixteenLevels()) {
+    if (const crosspad::PadFx fx = padFx(padIdx); hitIsFx(padManager, padIdx, fx)) {
         if (padManager.pressSource(padIdx) != crosspad::EventSource::SequencerCallback) {
             fx_.press(padIdx, fx);
             applyFx(padIdx, fx);
@@ -232,10 +232,15 @@ void SamplerPadLogic::onPadRelease(crosspad::PadManager& padManager,
         if (player.disarmPad) player.disarmPad(padIdx);
     }
 
-    /* A held effect goes with its finger, whatever the pad is by now. */
+    /* A held effect goes with its finger, whatever the pad is by now -- and
+     * only with its finger: the finger's hits are notes of the take, and the
+     * note-off of one played back is not the finger letting go. */
     const crosspad::PadFx fx = padFx(padIdx);
-    if (fx_.release(padIdx)) applyFx(padIdx, fx);
-    if (fx.any() && !sixteenLevels()) {
+    if (padManager.pressSource(padIdx) != crosspad::EventSource::SequencerCallback &&
+        fx_.release(padIdx)) {
+        applyFx(padIdx, fx);
+    }
+    if (hitIsFx(padManager, padIdx, fx)) {
         padManager.notifyNoteOff(padIdx, /*fromSampler=*/true);
         return;
     }
@@ -272,6 +277,18 @@ void SamplerPadLogic::onPadRelease(crosspad::PadManager& padManager,
 }
 
 // ── Effect pads ──────────────────────────────────────────────────────────────
+
+bool SamplerPadLogic::hitIsFx(crosspad::PadManager& padManager, uint8_t padIdx,
+                              const crosspad::PadFx& fx) const {
+    if (!fx.any()) return false;
+    /* A plain hit of an effect pad is the effect's, and plays nothing. One
+     * under 16 levels is a note of the levels' source: for a finger that is
+     * the mode the pads are in, for a take's hit the mode it was recorded in
+     * -- a part played in 16 levels over this pad sounds with the mode off,
+     * and a recorded switch of the effect stays silent with the mode on. */
+    uint8_t velocity = 0;   // the lookup wants somewhere to put it
+    return pressPerformance(padManager, padIdx, velocity).plain();
+}
 
 void SamplerPadLogic::applyFx(uint8_t padIdx, const crosspad::PadFx& fx) {
     crosspad::PadFx f = fx;

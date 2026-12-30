@@ -177,7 +177,8 @@ struct SamplerAudioCallbacks {
     /// Reload a single pad in the audio engine (after sample assignment changes).
     void (*reloadPad)(uint8_t padIdx)                                                  = nullptr;
     /// On the load's worker, before a kit's pads are loaded: does it have
-    /// effect pads? The platform takes the memory they need, or gives it back.
+    /// effect pads that need memory (PadFx::wantsMemory())? The platform takes
+    /// it, or gives it back.
     void (*preparePadFx)(bool wanted)                                                  = nullptr;
     /// Like reloadPad, but only if the pad has no voice by the time the engine
     /// would be restructured — the platform prepares the files first, and a
