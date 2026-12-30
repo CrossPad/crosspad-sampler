@@ -36,6 +36,9 @@ struct KitGateHost {
     bool (*kitScanDone)() = nullptr;
     /// False when no card is mounted. Null: a card is always there.
     bool (*cardPresent)() = nullptr;
+    /// True while cardPresent() is false because the card in the slot answers
+    /// but cannot be mounted (exFAT, unformatted). Null: never.
+    bool (*cardUnreadable)() = nullptr;
     /// True where the kit is loaded in another CrossPad, which this one only
     /// shows: an app that needs one opens. Null: never.
     bool (*kitElsewhere)() = nullptr;
