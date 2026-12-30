@@ -312,7 +312,9 @@ bool kit_gate_pre_launch(crosspad_gui::ILvglApp* app, lv_obj_t* app_container) {
      * refreshes it (kit_gate_refresh_if_open). */
     const bool scanning = s_host.kitScanDone && !s_host.kitScanDone();
     const bool noCard   = s_host.cardPresent && !s_host.cardPresent();
+    const bool unreadable = noCard && s_host.cardUnreadable && s_host.cardUnreadable();
     const char* toast = scanning ? "Reading SD card..."
+                      : unreadable ? "Card not readable: format it as FAT32"
                       : noCard ? "No SD card - reinsert or restart" : nullptr;
     if (kits) {
         if (scanning) gate_log("scanning");
