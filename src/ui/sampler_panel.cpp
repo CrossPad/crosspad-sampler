@@ -13,6 +13,7 @@
 #include "crosspad-sampler/ui/pitched_editor.hpp"
 #include "crosspad-sampler/waveform/waveform_cache.hpp"
 #include "crosspad-sampler/logic/kit_load_task.hpp"
+#include "crosspad-sampler/logic/save_edits.hpp"
 #include "crosspad-sampler/ui/kit_convert_dialog.hpp"
 #include "crosspad-sampler/waveform/waveform_loader.hpp"
 
@@ -23,6 +24,7 @@
 #include "crosspad-gui/components/segment_meter.h"
 #include "crosspad-gui/CrosspadGuiVersion.hpp"
 #include "crosspad-gui/components/ui_modal.h"
+#include "crosspad-gui/components/ui_toast.h"
 #include "crosspad-gui/widgets/gui_helpers.h"
 
 // crosspad-core
@@ -352,6 +354,12 @@ static int s_selectedPad = -1;   // outlined on the grid, 0-based; -1 none
 struct PaintedPad { RgbColor color; bool active = false; };
 static PaintedPad s_painted[16];
 
+/* From this many pads repainted at once the grid is redrawn as one area: each
+ * area costs LVGL 1-2 ms before its first pixel, and past 32 in a frame
+ * (LV_INV_BUF_SIZE) it redraws the whole screen, which a kit change under the
+ * fingers reached. Asked for before the pads' own, which then add none. */
+constexpr int kPadsRedrawnAsOne = 6;
+
 /// A pad on the grid in its kit colour: faint at rest, full with dark ink
 /// while it sounds.
 static void paint_pad(int pad, RgbColor c, bool active)
@@ -550,20 +558,19 @@ static void save_choice_cb(int index, void *) {
     if (index == 0) {
         LV_LOG_INFO("Saving kit before closing...");
         auto* kitMgr = crosspad::getKitManager();
-        if (kitMgr && kit) kitMgr->saveKit(*kit);
+        if (kitMgr && kit && !save_kit_edits(*kitMgr, *kit)) {
+            ui_toast_show("Kit not saved: is the card in?");
+            return;                 // stays, with the edits; leaving asks again
+        }
     } else if (index == 1) {
         LV_LOG_INFO("Discarding changes - reloading kit...");
     } else {
         LV_LOG_INFO("Cancel close operation");
         return;
     }
-    if (kit != NULL) {
-        kit->instrument.dirty = false;
-        for (uint8_t i = 0; i < KIT_PADS; i++) {
-            kit->pads[i].dirty = false;
-            kit->pads[i].dirtyModified = false;
-        }
-        if (index == 1) kit_load_task_discard_edits();
+    if (index == 1 && kit != NULL) {
+        clear_edit_marks(*kit);
+        kit_load_task_discard_edits();
     }
     lv_async_call(close_sampler_async, nullptr);
 }
@@ -763,6 +770,7 @@ static void check_pad_timer_cb(lv_timer_t * timer) {
     static char time_str[40]; // "M:SS:T / M:SS:T", sized for the widest ints snprintf can emit
     static crosspad::KitInfo * lastKit = NULL; // last kit
 
+    int repainted = 0;
     for (uint8_t pad = 0; pad < 16; pad++) {
         bool currentlyPlaying = crosspad::getPadManager().isPadPlaying(pad);
         bool currentlyPressed = crosspad::getPadManager().isPadPressed(pad);
@@ -778,6 +786,7 @@ static void check_pad_timer_cb(lv_timer_t * timer) {
         const RgbColor shown = currentlyActive ? crosspad::getPadManager().getPressedColor(pad)
                                                : crosspad::getPadManager().getPadColor(pad);
         if (currentlyActive != s_painted[pad].active || !(shown == s_painted[pad].color)) {
+            if (++repainted == kPadsRedrawnAsOne && buttonFrame) lv_obj_invalidate(buttonFrame);
             paint_pad(pad, shown, currentlyActive);
         }
     }
@@ -795,6 +804,7 @@ static void check_pad_timer_cb(lv_timer_t * timer) {
         lv_subject_copy_string(&s_kit_name, kit->name.c_str());
         kit_pitch_show();
 
+        if (buttonFrame) lv_obj_invalidate(buttonFrame);
         for (uint8_t n = 0; n < KIT_PADS; n++)
         {
             auto color = RgbColor(HtmlColor(kit->pads[n].color));
